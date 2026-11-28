@@ -1,0 +1,120 @@
+#include "platform/Platform.h"
+
+#include <chrono>
+#include <stdexcept>
+
+#include <android/native_window.h>
+#include <android_native_app_glue.h>
+
+#include "app/Main.h"
+
+namespace ailo {
+
+struct Platform::Impl {
+    android_app* app = nullptr;
+    std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+    bool paused = true;
+    std::function<void()> surfaceLost;
+    InputSystem* input = nullptr;
+
+    void pollEvents(int timeoutMillis) {
+        while (!app->destroyRequested) {
+            android_poll_source* source = nullptr;
+            const int id = ALooper_pollOnce(timeoutMillis, nullptr, nullptr, reinterpret_cast<void**>(&source));
+            if (id < 0 && id != ALOOPER_POLL_CALLBACK) {
+                break;
+            }
+            if (source) {
+                source->process(app, source);
+            }
+            // Only the first poll waits; the rest drains what is already queued.
+            timeoutMillis = 0;
+        }
+    }
+
+    void onCommand(int32_t command) {
+        switch (command) {
+            case APP_CMD_TERM_WINDOW:
+                if (surfaceLost) {
+                    surfaceLost();
+                }
+                break;
+            case APP_CMD_RESUME:
+                paused = false;
+                break;
+            case APP_CMD_PAUSE:
+                paused = true;
+                break;
+            default:
+                break;
+        }
+    }
+};
+
+Platform::Platform() : m_impl(std::make_unique<Impl>()) {
+    m_impl->app = androidApp();
+    if (!m_impl->app) {
+        throw std::runtime_error("The Android platform needs the app that android_main was started with");
+    }
+    m_impl->app->userData = m_impl.get();
+    m_impl->app->onAppCmd = [](android_app* app, int32_t command) {
+        static_cast<Impl*>(app->userData)->onCommand(command);
+    };
+}
+
+Platform::~Platform() {
+    m_impl->app->onAppCmd = nullptr;
+    m_impl->app->userData = nullptr;
+}
+
+// The window exists before the game asks for it, and its size is the screen's: desc is ignored.
+Platform::WindowHandle Platform::createWindow(const WindowDesc&) {
+    return m_impl.get();
+}
+
+void Platform::destroyWindow(WindowHandle) {
+    m_impl->surfaceLost = nullptr;
+}
+
+bool Platform::shouldClose(WindowHandle) const {
+    return m_impl->app->destroyRequested != 0;
+}
+
+Extent Platform::windowSize(WindowHandle handle) const {
+    return framebufferSize(handle);
+}
+
+Extent Platform::framebufferSize(WindowHandle) const {
+    ANativeWindow* window = m_impl->app->window;
+    if (!window) {
+        return {};
+    }
+    return { ANativeWindow_getWidth(window), ANativeWindow_getHeight(window) };
+}
+
+NativeWindow Platform::nativeWindow(WindowHandle) const {
+    return { .window = m_impl->paused ? nullptr : m_impl->app->window };
+}
+
+void Platform::setSurfaceLostCallback(WindowHandle, std::function<void()> callback) {
+    m_impl->surfaceLost = std::move(callback);
+}
+
+void Platform::setCursorCaptured(WindowHandle, bool) {
+}
+
+void Platform::pumpEvents(InputSystem& input) {
+    m_impl->input = &input;
+    m_impl->pollEvents(0);
+}
+
+void Platform::waitEvents(InputSystem& input) {
+    m_impl->input = &input;
+    m_impl->pollEvents(-1);
+}
+
+double Platform::time() const {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - m_impl->start).count();
+}
+
+}
