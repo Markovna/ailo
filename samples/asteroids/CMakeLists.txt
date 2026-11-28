@@ -1,13 +1,19 @@
-add_executable(asteroids
+set(ASTEROIDS_SOURCES
         main.cpp
         AsteroidsPlugin.cpp
         AsteroidsPlugin.h
 )
+if(ANDROID)
+    # Loaded by NativeActivity as libasteroids.so.
+    add_library(asteroids SHARED ${ASTEROIDS_SOURCES})
+else()
+    add_executable(asteroids ${ASTEROIDS_SOURCES})
+    # Built into its own folder, <build>/asteroids/, next to its assets: the sandbox already owns <build>/assets/ and
+    # <build>/build_assets.ninja. Assets are loaded by relative path from that folder.
+    set_target_properties(asteroids PROPERTIES RUNTIME_OUTPUT_DIRECTORY $<1:${CMAKE_CURRENT_BINARY_DIR}>)
+endif()
 target_link_libraries(asteroids PRIVATE ailo)
 
-# Built into its own folder, <build>/asteroids/, next to its assets: the sandbox already owns <build>/assets/ and
-# <build>/build_assets.ninja. Assets are loaded by relative path from that folder.
-set_target_properties(asteroids PROPERTIES RUNTIME_OUTPUT_DIRECTORY $<1:${CMAKE_CURRENT_BINARY_DIR}>)
 add_dependencies(asteroids asteroids_assets)
 
 # Offline asset build (build/README.md)

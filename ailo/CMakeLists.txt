@@ -149,6 +149,8 @@ add_library(ailo STATIC
     platform/Platform.h
     app/App.cpp
     app/App.h
+    app/Main.cpp
+    app/Main.h
     app/System.h
     app/World.h
     assets/AssetPlugin.cpp
@@ -208,7 +210,20 @@ target_link_libraries(ailo
 
 # Windowing backend and the OS-specific part of the Vulkan backend.
 if(ANDROID)
-    message(FATAL_ERROR "The Android backend is not implemented yet.")
+    target_sources(ailo PRIVATE
+        platform/android/AndroidPlatform.cpp
+        render/vulkan/platform/VulkanPlatformAndroid.cpp
+    )
+
+    # NativeActivity's C glue, which runs android_main (app/Main.cpp) on its own thread.
+    set(GLUE_DIR ${ANDROID_NDK}/sources/android/native_app_glue)
+    add_library(native_app_glue STATIC ${GLUE_DIR}/android_native_app_glue.c ${GLUE_DIR}/android_native_app_glue.h)
+    target_include_directories(native_app_glue PUBLIC ${GLUE_DIR})
+    target_link_libraries(native_app_glue PUBLIC android log)
+
+    target_link_libraries(ailo PUBLIC native_app_glue)
+    # Nothing in the game references the activity's entry point, so the linker would drop it from the shared library.
+    target_link_options(ailo INTERFACE "LINKER:--undefined=ANativeActivity_onCreate")
 else()
     target_sources(ailo PRIVATE platform/glfw/GlfwPlatform.cpp)
     target_link_libraries(ailo PRIVATE glfw)

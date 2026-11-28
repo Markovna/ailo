@@ -1,4 +1,5 @@
 #include "app/App.h"
+#include "app/Main.h"
 #include "assets/AssetPlugin.h"
 #include "AsteroidsPlugin.h"
 #include "platform/PlatformPlugin.h"
@@ -8,7 +9,7 @@
 #include <iostream>
 #include <stdexcept>
 
-int main() {
+int ailoMain(int, char**) {
     using namespace ailo;
 
     try {
