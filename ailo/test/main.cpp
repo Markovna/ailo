@@ -15,6 +15,7 @@ void runAnimGraphTests();
 void runSyncTrackTests();
 void runFootMarkerTests();
 void runRenderImportTests();
+void runMoveOnlyFunctionTests();
 
 int main() {
     runAppTests();
@@ -32,6 +33,7 @@ int main() {
     runSyncTrackTests();
     runFootMarkerTests();
     runRenderImportTests();
+    runMoveOnlyFunctionTests();
 
     return ailo::test::finish();
 }

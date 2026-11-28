@@ -4,7 +4,7 @@
 
 namespace ailo {
 
-void DeletionQueue::defer(std::move_only_function<void()> destroy) {
+void DeletionQueue::defer(move_only_function<void()> destroy) {
     if (m_immediate) {
         destroy();
         return;

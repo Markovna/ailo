@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "Color.h"
+#include "common/move_only_function.h"
 #include "Renderable.h"
 #include "ShadowMapManager.h"
 #include "render/lighting/LightingPackage.h"
@@ -205,7 +206,7 @@ struct RenderData {
 
 class Renderer {
 public:
-  using OverlayPass = std::move_only_function<void()>;
+  using OverlayPass = move_only_function<void()>;
 
   Renderer(RenderAPI*, AssetServer&, AssetStorage<MaterialInstance>&,
            const RendererSettings& settings = {});

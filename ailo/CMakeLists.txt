@@ -112,6 +112,7 @@ add_library(ailo STATIC
     render/vulkan/DescriptorSet.cpp
     render/vulkan/DescriptorSet.h
     common/LRUCache.h
+    common/move_only_function.h
     render/RenderPassCache.cpp
     render/RenderPassCache.h
     render/SamplerCache.cpp

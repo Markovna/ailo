@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "World.h"
+#include "common/move_only_function.h"
 
 namespace ailo {
 
@@ -210,7 +211,7 @@ struct function_traits<R(C::*)(Args...) const noexcept> : function_traits<R(*)(A
 // A type-erased system: a callable whose parameters are resolved from the World on every run.
 struct System {
     std::string name;
-    std::move_only_function<void(World&)> run;
+    move_only_function<void(World&)> run;
 
     // Throws for the first required parameter that is not available in the world.
     void validate(const World& world) const { validator(world, name); }
