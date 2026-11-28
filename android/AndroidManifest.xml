@@ -8,7 +8,7 @@
         android:required="true" />
 
     <application
-        android:label="ailo sandbox"
+        android:label="${label}"
         android:hasCode="false">
 
         <!-- configChanges: rotation and resizing only resize the swapchain, instead of restarting the activity and with it
@@ -20,7 +20,7 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density">
             <meta-data
                 android:name="android.app.lib_name"
-                android:value="sandbox" />
+                android:value="${libName}" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

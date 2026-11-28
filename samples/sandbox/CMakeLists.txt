@@ -13,7 +13,10 @@ else()
 endif()
 target_link_libraries(sandbox PRIVATE ailo)
 
-add_dependencies(sandbox sandbox_assets)
+# On Android the Gradle project builds the assets into the APK (android/buildSrc).
+if(NOT ANDROID)
+    add_dependencies(sandbox sandbox_assets)
+endif()
 
 add_custom_target(sandbox_assets ALL
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/build/run.py --ninja ${AILO_NINJA}

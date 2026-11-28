@@ -10,7 +10,8 @@ namespace ailo {
 
 // Resources: AssetServer, whose default reader is a FileAssetReader relative to root, the assets folder: plain keys
 // such as "materials/pbr.mat" are relative to it. The default is the asset build's output, <build>/assets, for a
-// game run from the build folder.
+// game run from the build folder. On Android it is an AndroidAssetReader over the APK's assets instead, and root is
+// unused.
 // The "engine" source is a MemoryAssetReader over the assets embedded into the engine (assets/, e.g.
 // "engine:/materials/lit.mat"). More readers can be registered by source name (AssetServer::registerReader) and
 // are used for "<source>:/<path>" keys.

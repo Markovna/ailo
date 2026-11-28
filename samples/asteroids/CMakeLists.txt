@@ -14,7 +14,10 @@ else()
 endif()
 target_link_libraries(asteroids PRIVATE ailo)
 
-add_dependencies(asteroids asteroids_assets)
+# On Android the Gradle project builds the assets into the APK (android/buildSrc).
+if(NOT ANDROID)
+    add_dependencies(asteroids asteroids_assets)
+endif()
 
 # Offline asset build (build/README.md)
 add_custom_target(asteroids_assets ALL

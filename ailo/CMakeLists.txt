@@ -212,6 +212,8 @@ target_link_libraries(ailo
 # Windowing backend and the OS-specific part of the Vulkan backend.
 if(ANDROID)
     target_sources(ailo PRIVATE
+        assets/AndroidAssetReader.cpp
+        assets/AndroidAssetReader.h
         platform/android/AndroidPlatform.cpp
         render/vulkan/platform/VulkanPlatformAndroid.cpp
     )

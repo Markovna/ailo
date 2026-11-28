@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "ailo"
-include(":sandbox")
+include(":sandbox", ":asteroids")
