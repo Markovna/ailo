@@ -82,6 +82,10 @@ mat4 getClipFromViewMatrix() {
     return view.projection;
 }
 
+mat4 getViewFromClipMatrix() {
+    return view.projectionInverse;
+}
+
 mat4 getViewFromWorldMatrix() {
     return view.view;
 }

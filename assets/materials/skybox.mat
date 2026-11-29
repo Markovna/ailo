@@ -5,22 +5,19 @@ material {
         { "type": "samplerCubemap", "name": "skybox", "default": "black" }
     ],
     "variables": ["eyeDirection"],
-    // The sky is placed exactly on the far plane, which the default "less" would reject.
     "depthFunc": "lessEqual",
     "depthWrite": false,
-    "culling": "back",
+    "culling": "none",
     "variantFilter": ["skinning"]
 }
 
 vertex {
     void materialVertex(inout MaterialVertexInputs material) {
-        // The cube's corners double as view directions.
-        vec3 direction = getPosition().xyz;
-        material.eyeDirection = vec4(direction, 0.0);
+        vec4 clip = vec4(getPosition().xy, 1.0, 1.0);
+        material.clipPosition = clip;
 
-        // Rotation-only view keeps the cube centered on the camera; xyww puts it on the far plane.
-        vec4 clip = getClipFromViewMatrix() * mat4(mat3(getViewFromWorldMatrix())) * vec4(direction, 1.0);
-        material.clipPosition = clip.xyww;
+        vec4 viewPosition = getViewFromClipMatrix() * vec4(clip.xy, 0.0, 1.0);
+        material.eyeDirection = vec4(mat3(getWorldFromViewMatrix()) * (viewPosition.xyz / viewPosition.w), 0.0);
     }
 }
 

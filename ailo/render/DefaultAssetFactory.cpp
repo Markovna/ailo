@@ -70,26 +70,13 @@ VertexInputDescription pbrVertexInput() {
     return input;
 }
 
-constexpr glm::vec3 sCubeVertices[] = {
-    {-10.0f,  10.0f, -10.0f}, {-10.0f, -10.0f, -10.0f}, { 10.0f, -10.0f, -10.0f},
-    { 10.0f, -10.0f, -10.0f}, { 10.0f,  10.0f, -10.0f}, {-10.0f,  10.0f, -10.0f},
-    {-10.0f, -10.0f,  10.0f}, {-10.0f, -10.0f, -10.0f}, {-10.0f,  10.0f, -10.0f},
-    {-10.0f,  10.0f, -10.0f}, {-10.0f,  10.0f,  10.0f}, {-10.0f, -10.0f,  10.0f},
-    { 10.0f, -10.0f, -10.0f}, { 10.0f, -10.0f,  10.0f}, { 10.0f,  10.0f,  10.0f},
-    { 10.0f,  10.0f,  10.0f}, { 10.0f,  10.0f, -10.0f}, { 10.0f, -10.0f, -10.0f},
-    {-10.0f, -10.0f,  10.0f}, {-10.0f,  10.0f,  10.0f}, { 10.0f,  10.0f,  10.0f},
-    { 10.0f,  10.0f,  10.0f}, { 10.0f, -10.0f,  10.0f}, {-10.0f, -10.0f,  10.0f},
-    {-10.0f,  10.0f, -10.0f}, { 10.0f,  10.0f, -10.0f}, { 10.0f,  10.0f,  10.0f},
-    { 10.0f,  10.0f,  10.0f}, {-10.0f,  10.0f,  10.0f}, {-10.0f,  10.0f, -10.0f},
-    {-10.0f, -10.0f, -10.0f}, {-10.0f, -10.0f,  10.0f}, { 10.0f, -10.0f, -10.0f},
-    { 10.0f, -10.0f, -10.0f}, {-10.0f, -10.0f,  10.0f}, { 10.0f, -10.0f,  10.0f},
+constexpr glm::vec3 sFullScreenTriangleVertices[] = {
+    { -1.0f, -1.0f, 1.0f }, { 3.0f, -1.0f, 1.0f }, { -1.0f, 3.0f, 1.0f },
 };
-constexpr uint16_t sCubeIndices[] = {
-    0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35
-};
+constexpr uint16_t sFullScreenTriangleIndices[] = { 0, 1, 2 };
 
-AssetPtr<Mesh> createSkyboxCube(AssetStorage<Mesh>& storage, RenderAPI* renderApi) {
-    auto mesh = storage.emplace(meshes::kSkyboxCube);
+AssetPtr<Mesh> createFullScreenTriangle(AssetStorage<Mesh>& storage, RenderAPI* renderApi) {
+    auto mesh = storage.emplace(meshes::kFullScreenTriangle);
 
     vk::VertexInputBindingDescription binding{};
     binding.binding = 0;
@@ -104,14 +91,14 @@ AssetPtr<Mesh> createSkyboxCube(AssetStorage<Mesh>& storage, RenderAPI* renderAp
 
     mesh->vertexBuffer = VertexBuffer(renderApi,
         VertexInputDescription{ .bindings = {binding}, .attributes = {posAttr} },
-        sizeof(sCubeVertices));
-    mesh->vertexBuffer.updateBuffer(renderApi, sCubeVertices, sizeof(sCubeVertices));
+        sizeof(sFullScreenTriangleVertices));
+    mesh->vertexBuffer.updateBuffer(renderApi, sFullScreenTriangleVertices, sizeof(sFullScreenTriangleVertices));
 
-    mesh->indexBuffer = IndexBuffer(renderApi, IndexType::UINT16, std::size(sCubeIndices));
-    mesh->indexBuffer.updateBuffer(renderApi, sCubeIndices, std::size(sCubeIndices));
+    mesh->indexBuffer = IndexBuffer(renderApi, IndexType::UINT16, std::size(sFullScreenTriangleIndices));
+    mesh->indexBuffer.updateBuffer(renderApi, sFullScreenTriangleIndices, std::size(sFullScreenTriangleIndices));
 
-    mesh->faces.emplace_back(0, 36);
-    mesh->bounds = { glm::vec3(-10.0f), glm::vec3(10.0f) };
+    mesh->faces.emplace_back(0, 3);
+    mesh->bounds = { glm::vec3(-1.0f, -1.0f, 1.0f), glm::vec3(3.0f, 3.0f, 1.0f) };
     return mesh;
 }
 
@@ -175,7 +162,7 @@ void textures::createDefaultAssets(DefaultAssets& defaults, AssetStorage<Texture
 }
 
 void meshes::createDefaultAssets(DefaultAssets& defaults, AssetStorage<Mesh>& storage, RenderAPI& renderApi) {
-    defaults.add(createSkyboxCube(storage, &renderApi));
+    defaults.add(createFullScreenTriangle(storage, &renderApi));
     defaults.add(createUnitCube(storage, &renderApi));
 }
 

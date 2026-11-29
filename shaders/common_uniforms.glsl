@@ -1,5 +1,6 @@
 struct ViewUniform {
    mat4 projection;
+   mat4 projectionInverse;
    mat4 view;
    mat4 viewInverse;
    vec3 lightDirection;

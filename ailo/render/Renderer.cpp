@@ -89,7 +89,7 @@ Renderer::Renderer(RenderAPI* renderApi, AssetServer& server, AssetStorage<Mater
   }
 
   m_skyboxMaterial = MaterialInstance::create(materialInstances, server, *m_renderAPI, server.load<Material>(materials::kSkybox));
-  m_skyboxMesh = server.load<Mesh>(meshes::kSkyboxCube);
+  m_skyboxMesh = server.load<Mesh>(meshes::kFullScreenTriangle);
 
   m_dummyBonesBuffer = backend->createBuffer(BufferBinding::UNIFORM, sizeof(BonesUniform));
 
@@ -310,6 +310,7 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
   glm::vec3 lightDir = sceneLighting->lightDirection;
 
   m_perViewUniformBufferData.projection = camera.projection;
+  m_perViewUniformBufferData.projectionInverse = inverse(camera.projection);
   m_perViewUniformBufferData.view = camera.view;
   m_perViewUniformBufferData.viewInverse = inverse(camera.view);
   m_perViewUniformBufferData.lightColorIntensity = glm::vec4(1.0f, 1.0f, 1.0f, sceneLighting->sunIntensity);
@@ -523,6 +524,7 @@ void Renderer::prepareShadows(const ViewInfo& camera, const glm::vec3& lightDire
 
     PerViewUniforms& view = m_shadowViewUniformBufferData[i];
     view.projection = cascade.projection;
+    view.projectionInverse = inverse(cascade.projection);
     view.view = cascade.view;
     view.viewInverse = inverse(cascade.view);
     view.lightDirection = -lightDirection;

@@ -24,7 +24,7 @@ void createDefaultAssets(DefaultAssets&, AssetStorage<Texture>&, RenderAPI&);
 
 namespace meshes {
 
-inline constexpr const char* kSkyboxCube = "builtin://meshes/cube";
+inline constexpr const char* kFullScreenTriangle = "builtin://meshes/fullscreen_triangle";
 inline constexpr const char* kUnitCube = "builtin://meshes/unit_cube";
 
 void createDefaultAssets(DefaultAssets&, AssetStorage<Mesh>&, RenderAPI&);
