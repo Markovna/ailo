@@ -17,7 +17,9 @@ void animate(Query<AnimatorComponent, Skeleton, Exclude<Disabled>> animators, Lo
             continue;
         }
 
-        animator.graph->update(time.delta);
+        if (!animator.manualUpdate) {
+            animator.update(time.delta);
+        }
         animator.graph->evaluate(skeleton, *pool, skeleton.pose);
         skeleton.updateModelPose();
     }
