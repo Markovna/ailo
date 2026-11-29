@@ -10,7 +10,7 @@ ailo is a game engine with physically based renderer written in C++23 on Vulkan.
 - **Offline asset pipeline**: a Ninja-driven build compiles textures (BC-compressed with full mip chains), models (vertex-cache and overdraw optimized), image-based lighting and materials. Custom tools can be added for new asset types.
 - **Assets at runtime**: ref-counted asset handles, loaders picked by file extension, and multiple asset sources (files on disk, embedded memory).
 - **ECS and app framework**: EnTT scene, typed resources, systems scheduled in stages (including a fixed-step update), and a transform hierarchy.
-- **Animation**: skeletal skinning and animation playback.
+- **Animation**: skeletal skinning and an animation graph with nested state machines, crossfades, 1D blend spaces and sync markers.
 - **Physics**: Jolt Physics integration with static, kinematic and dynamic bodies and interpolated rendering.
 - **Tooling**: Dear ImGui overlay.
 
