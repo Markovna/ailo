@@ -45,4 +45,9 @@ ailo::TextureFormat chooseFormat(Target target, Usage usage, Quality quality, bo
 
 bool supports(Target target, ailo::TextureFormat format);
 
+// Formats that store HDR (float) color: bc6h, rg11b10f, rgba16f, rgba32f.
+bool isHdrFormat(ailo::TextureFormat format);
+
+bool isAstc(ailo::TextureFormat format);
+
 }

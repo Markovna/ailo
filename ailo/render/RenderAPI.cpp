@@ -229,18 +229,36 @@ void RenderAPI::updateBuffer(const BufferHandle& handle, const void* data, uint6
     commands.acquire(std::move(buffer));
 }
 
-Unique<gpu::Texture> RenderAPI::createTexture(TextureType type, TextureFormat format, TextureUsage usage, uint32_t width, uint32_t height, uint8_t levels, uint8_t samples) {
-    if (isCompressed(format) && !m_device.supportsTextureCompressionBC()) {
-        throw std::runtime_error(std::format("the GPU does not support {} textures (the assets are built for another target)",
-                                             toString(format)));
-    }
+Unique<gpu::Texture> RenderAPI::createTexture(TextureType type, TextureFormat format, TextureUsage usage, uint32_t width, uint32_t height, uint8_t levels, uint8_t samples,
+                                              TextureSwizzle swizzle) {
+    assert(supportsTextureFormat(format, usage) && "The GPU does not support this format (assets built for another target?)");
+    assert((swizzle == TextureSwizzle {} ||
+            (usage & (TextureUsage::ColorAttachment | TextureUsage::DepthStencilAttachment)) == TextureUsage::None) &&
+           "An attachment cannot have a swizzle");
     return m_textures.make(
         *m_device, m_device.physicalDevice(),
         type, vkutils::getFormat(format), levels, width, height,
         vkutils::getTextureUsage(usage),
         (usage & TextureUsage::DepthStencilAttachment) != TextureUsage::None ?
             vk::ImageAspectFlagBits::eDepth : vk::ImageAspectFlagBits::eColor,
-        clampSampleCount(samples));
+        clampSampleCount(samples), uint8_t(1), vkutils::getComponentMapping(swizzle));
+}
+
+bool RenderAPI::supportsTextureFormat(TextureFormat format, TextureUsage usage) const {
+    using Feature = vk::FormatFeatureFlagBits;
+    vk::FormatFeatureFlags required;
+    auto has = [&](TextureUsage flag) { return (usage & flag) != TextureUsage::None; };
+    if (has(TextureUsage::Sampled)) {
+        required |= Feature::eSampledImage;
+        // Depth is sampled through comparison samplers, which need no filtering support.
+        if (!isDepth(format)) required |= Feature::eSampledImageFilterLinear;
+    }
+    if (has(TextureUsage::Storage)) required |= Feature::eStorageImage;
+    if (has(TextureUsage::ColorAttachment)) required |= Feature::eColorAttachment;
+    if (has(TextureUsage::DepthStencilAttachment)) required |= Feature::eDepthStencilAttachment;
+
+    const auto supported = m_device.getFormatProperties(vkutils::getFormat(format)).optimalTilingFeatures;
+    return (supported & required) == required;
 }
 
 Unique<gpu::Texture> RenderAPI::importTexture(const gpu::ExternalImageDesc& desc) {
@@ -283,6 +301,12 @@ void RenderAPI::updateTextureImage(const TextureHandle& handle, const void* data
 void RenderAPI::generateMipmaps(const TextureHandle& handle) {
     auto texturePtr = m_textures.share(handle);
     auto& texture = *texturePtr;
+
+    using Feature = vk::FormatFeatureFlagBits;
+    [[maybe_unused]] constexpr vk::FormatFeatureFlags blit =
+        Feature::eBlitSrc | Feature::eBlitDst | Feature::eSampledImageFilterLinear;
+    assert((m_device.getFormatProperties(texture.format).optimalTilingFeatures & blit) == blit &&
+           "The GPU cannot generate mipmaps for this format");
     m_commands.get().acquire(texturePtr);
 
     int32_t width = texture.width;

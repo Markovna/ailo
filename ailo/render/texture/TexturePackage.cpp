@@ -59,7 +59,7 @@ std::span<const uint8_t> TexturePackage::image(uint32_t level, uint32_t layer) c
 }
 
 std::string TexturePackage::validate() const {
-    if (format > kLastPackageFormat) return std::string(toString(format)) + " textures cannot be packaged";
+    if (blockBytes(format) == 0) return "unknown texture format " + std::to_string(uint32_t(format));
     if (width == 0 || height == 0) return "texture has no pixels";
     // Beyond any GPU's limit; also keeps the size arithmetic below from overflowing on a corrupt header.
     if (width > kMaxDimension || height > kMaxDimension) {
@@ -101,6 +101,9 @@ std::vector<uint8_t> TexturePackage::serialize() const {
     w.u32(height);
     w.u32(levels);
     w.boolean(generateMipmaps);
+    for (auto channel : { swizzle.r, swizzle.g, swizzle.b, swizzle.a }) {
+        w.u8(uint8_t(channel));
+    }
     w.endChunk();
 
     w.beginChunk(kChunkData);
@@ -137,11 +140,14 @@ std::optional<TexturePackage> TexturePackage::deserialize(std::span<const uint8_
         switch (tag) {
             case kChunkInfo:
                 pkg.type = c.enumeration(TextureType::Cubemap);
-                pkg.format = c.enumeration(kLastPackageFormat);
+                pkg.format = TextureFormat(c.u8());
                 pkg.width = c.u32();
                 pkg.height = c.u32();
                 pkg.levels = c.u32();
                 pkg.generateMipmaps = c.boolean();
+                for (auto* channel : { &pkg.swizzle.r, &pkg.swizzle.g, &pkg.swizzle.b, &pkg.swizzle.a }) {
+                    *channel = c.enumeration(TextureChannel::One);
+                }
                 hasInfo = true;
                 break;
 

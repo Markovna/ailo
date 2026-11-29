@@ -28,7 +28,7 @@ public:
 
     Texture(vk::Device device, vk::PhysicalDevice physicalDevice, TextureType type, vk::Format format, uint8_t levels,
         uint32_t width, uint32_t height, vk::ImageUsageFlags usage, vk::ImageAspectFlags aspectFlags,
-        vk::SampleCountFlagBits = vk::SampleCountFlagBits::e1, uint8_t layers = 1);
+        vk::SampleCountFlagBits = vk::SampleCountFlagBits::e1, uint8_t layers = 1, vk::ComponentMapping components = {});
 
     // Wraps an image the engine doesn't own
     Texture(vk::Device device, const ExternalImageDesc&);
@@ -71,7 +71,7 @@ public:
 
     vk::Image image {};
     vk::DeviceMemory memory {};
-    // The whole image: 2D, 2D array or cube.
+    // The whole image: 2D, 2D array or cube, with the swizzle the texture is sampled with.
     vk::ImageView imageView {};
     vk::Format format;
     vk::ImageAspectFlags aspect;
@@ -90,10 +90,12 @@ private:
     TextureType m_type = TextureType::Texture2D;
     vk::SampleCountFlagBits m_samples = vk::SampleCountFlagBits::e1;
     vk::ImageUsageFlags m_usage;
+    vk::ComponentMapping m_components;
     bool m_ownsImage = false;
 
     void createViews();
-    vk::ImageView createImageView(vk::ImageViewType viewType, uint32_t baseLayer, uint32_t layerCount) const;
+    vk::ImageView createImageView(vk::ImageViewType viewType, uint32_t baseLayer, uint32_t layerCount,
+                                  vk::ComponentMapping components = {}) const;
     std::optional<uint32_t> findMemoryType(vk::PhysicalDevice physicalDevice, uint32_t typeFilter, vk::MemoryPropertyFlags properties);
 };
 

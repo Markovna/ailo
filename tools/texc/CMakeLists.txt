@@ -31,6 +31,24 @@ else()
     target_compile_definitions(basisu_encoder INTERFACE BASISU_SUPPORT_SSE=0)
 endif()
 
+# ASTC encoder (Arm astc-encoder), for the android target. Its library is built for a single SIMD backend picked from
+# the host CPU, as texc only runs on the build machine. ASTCENC_CLI would switch the library to the static MSVC runtime.
+string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" TEXC_HOST_CPU)
+if(TEXC_HOST_CPU MATCHES "^(arm64|aarch64)$")
+    set(TEXC_ASTCENC_ISA neon)
+    set(ASTCENC_ISA_NEON ON CACHE BOOL "" FORCE)
+elseif(TEXC_HOST_CPU MATCHES "^(amd64|x86_64)$")
+    set(TEXC_ASTCENC_ISA avx2)
+    set(ASTCENC_ISA_AVX2 ON CACHE BOOL "" FORCE)
+else()
+    set(TEXC_ASTCENC_ISA none)
+    set(ASTCENC_ISA_NONE ON CACHE BOOL "" FORCE)
+endif()
+set(ASTCENC_CLI OFF CACHE BOOL "" FORCE)
+set(ASTCENC_WERROR OFF CACHE BOOL "" FORCE)
+set(ASTCENC_UNIVERSAL_BUILD OFF CACHE BOOL "" FORCE)
+add_subdirectory(${CMAKE_SOURCE_DIR}/third_party/astc-encoder ${CMAKE_CURRENT_BINARY_DIR}/astc-encoder EXCLUDE_FROM_ALL)
+
 target_include_directories(texc PRIVATE
         ${CMAKE_SOURCE_DIR}/ailo
         ${CMAKE_SOURCE_DIR}/third_party/stb_image/include
@@ -41,4 +59,5 @@ target_link_libraries(texc PRIVATE
         ailo_fileio
         ailo_json
         basisu_encoder
+        astcenc-${TEXC_ASTCENC_ISA}-static
 )

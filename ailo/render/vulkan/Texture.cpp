@@ -6,8 +6,8 @@
 
 namespace ailo::gpu {
 
-Texture::Texture(vk::Device device, vk::PhysicalDevice physicalDevice, TextureType type, vk::Format format, uint8_t levels, uint32_t width, uint32_t height, vk::ImageUsageFlags usage, vk::ImageAspectFlags aspect, vk::SampleCountFlagBits samples, uint8_t layers)
-    : format(format), aspect(aspect), width(width), height(height), m_device(device), m_levels(std::max(levels, uint8_t(1))), m_type(type), m_samples(samples), m_usage(usage), m_ownsImage(true) {
+Texture::Texture(vk::Device device, vk::PhysicalDevice physicalDevice, TextureType type, vk::Format format, uint8_t levels, uint32_t width, uint32_t height, vk::ImageUsageFlags usage, vk::ImageAspectFlags aspect, vk::SampleCountFlagBits samples, uint8_t layers, vk::ComponentMapping components)
+    : format(format), aspect(aspect), width(width), height(height), m_device(device), m_levels(std::max(levels, uint8_t(1))), m_type(type), m_samples(samples), m_usage(usage), m_components(components), m_ownsImage(true) {
 
     if (m_levels > 1) {
         m_usage |= vk::ImageUsageFlagBits::eTransferSrc;
@@ -69,27 +69,30 @@ Texture::Texture(vk::Device device, const ExternalImageDesc& desc)
 
 void Texture::createViews() {
     if (m_type == TextureType::Cubemap) {
-        imageView = createImageView(vk::ImageViewType::eCube, 0, m_layerCount);
+        imageView = createImageView(vk::ImageViewType::eCube, 0, m_layerCount, m_components);
         return;
     }
 
     if (m_layerCount == 1) {
-        imageView = createImageView(vk::ImageViewType::e2D, 0, 1);
+        imageView = createImageView(vk::ImageViewType::e2D, 0, 1, m_components);
         return;
     }
 
-    imageView = createImageView(vk::ImageViewType::e2DArray, 0, m_layerCount);
+    // The layer views are for rendering into a layer, which needs the identity swizzle.
+    imageView = createImageView(vk::ImageViewType::e2DArray, 0, m_layerCount, m_components);
     m_layerViews.reserve(m_layerCount);
     for (uint32_t layer = 0; layer < m_layerCount; layer++) {
         m_layerViews.push_back(createImageView(vk::ImageViewType::e2D, layer, 1));
     }
 }
 
-vk::ImageView Texture::createImageView(vk::ImageViewType viewType, uint32_t baseLayer, uint32_t layerCount) const {
+vk::ImageView Texture::createImageView(vk::ImageViewType viewType, uint32_t baseLayer, uint32_t layerCount,
+                                       vk::ComponentMapping components) const {
     vk::ImageViewCreateInfo viewInfo{};
     viewInfo.image = image;
     viewInfo.viewType = viewType;
     viewInfo.format = format;
+    viewInfo.components = components;
     viewInfo.subresourceRange.aspectMask = aspect;
     viewInfo.subresourceRange.baseMipLevel = 0;
     viewInfo.subresourceRange.levelCount = m_levels;

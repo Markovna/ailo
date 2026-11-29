@@ -16,6 +16,7 @@ vk::BufferUsageFlagBits getBufferUsage(BufferBinding);
 vk::IndexType getIndexType(IndexType);
 vk::ImageUsageFlags getTextureUsage(TextureUsage);
 vk::Format getFormat(TextureFormat);
+vk::ComponentMapping getComponentMapping(TextureSwizzle);
 vk::SampleCountFlagBits getSampleCount(uint8_t samples);
 
 std::tuple<vk::AccessFlags, vk::PipelineStageFlags> getTransitionSrcAccess(vk::ImageLayout);

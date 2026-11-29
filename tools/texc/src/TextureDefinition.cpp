@@ -94,7 +94,7 @@ TextureDefinition parseTextureDefinition(std::string_view source) {
         else if (key == "quality") def.quality = getName(v, "quality", parseQuality, "low, normal or high");
         else if (key == "alpha") def.alpha = getBool(v, "alpha");
         else if (key == "format") {
-            def.format = getName(v, "format", parseFormat, "rgba8, rgba16f, rgba32f, bc1, bc3, bc4, bc5, bc6h or bc7");
+            def.format = getName(v, "format", parseFormat, "rgba8, rgba16f, rgba32f, rg11b10f, bc1, bc3, bc4, bc5, bc6h, bc7, astc4x4, astc6x6 or astc8x8");
         }
         else if (key == "mipmaps") def.options.mipmaps = getMipmaps(v);
         else if (key == "layout") layoutValue = &v;
@@ -154,8 +154,7 @@ void resolveSettings(TextureDefinition& def, bool hdrSource) {
     const bool srgb = usage == Usage::Color && def.options.srgb;
 
     if (def.format) {
-        const bool hdrFormat = *def.format == TextureFormat::BC6H || *def.format == TextureFormat::RGBA16F ||
-                               *def.format == TextureFormat::RGBA32F;
+        const bool hdrFormat = isHdrFormat(*def.format);
         const std::string format(toString(*def.format));
         if (hdrFormat != (usage == Usage::Hdr)) {
             fail(0, "\"format\": \"" + format + "\" cannot store " + name + " textures");

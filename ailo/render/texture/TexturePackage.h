@@ -12,10 +12,7 @@
 namespace ailo::texture {
 
 // Bump whenever the binary layout or the meaning of any field changes; packages with another version are rejected.
-static constexpr uint32_t kTexturePackageVersion = 2;
-
-// Packages store the formats up to this one.
-static constexpr TextureFormat kLastPackageFormat = TextureFormat::BC7_SRGB;
+static constexpr uint32_t kTexturePackageVersion = 3;
 
 uint32_t mipLevelCount(uint32_t width, uint32_t height);
 
@@ -26,6 +23,8 @@ struct TexturePackage {
     uint32_t height = 0;
     uint32_t levels = 1;                // levels stored in `data`
     bool generateMipmaps = false;       // requires levels == 1 and an uncompressed format
+    // Applied when the texture is sampled, e.g. a normal map encoded with x in rgb and y in alpha reads back as rg.
+    TextureSwizzle swizzle;
 
     std::vector<uint8_t> data;
 

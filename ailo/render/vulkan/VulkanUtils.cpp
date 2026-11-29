@@ -110,10 +110,32 @@ vk::Format getFormat(TextureFormat format) {
     case TextureFormat::BC6H:       return vk::Format::eBc6HUfloatBlock;
     case TextureFormat::BC7:        return vk::Format::eBc7UnormBlock;
     case TextureFormat::BC7_SRGB:   return vk::Format::eBc7SrgbBlock;
-    case TextureFormat::R8:         return vk::Format::eR8Unorm;
+    case TextureFormat::ASTC_4x4:      return vk::Format::eAstc4x4UnormBlock;
+    case TextureFormat::ASTC_4x4_SRGB: return vk::Format::eAstc4x4SrgbBlock;
+    case TextureFormat::ASTC_6x6:      return vk::Format::eAstc6x6UnormBlock;
+    case TextureFormat::ASTC_6x6_SRGB: return vk::Format::eAstc6x6SrgbBlock;
+    case TextureFormat::ASTC_8x8:      return vk::Format::eAstc8x8UnormBlock;
+    case TextureFormat::ASTC_8x8_SRGB: return vk::Format::eAstc8x8SrgbBlock;
+    case TextureFormat::RG11B10F:   return vk::Format::eB10G11R11UfloatPack32;
+    case TextureFormat::R8:        return vk::Format::eR8Unorm;
     case TextureFormat::DEPTH32F:   return vk::Format::eD32Sfloat;
   }
   return vk::Format::eUndefined;
+}
+
+vk::ComponentMapping getComponentMapping(TextureSwizzle swizzle) {
+  auto component = [](TextureChannel channel) {
+    switch (channel) {
+      case TextureChannel::R:    return vk::ComponentSwizzle::eR;
+      case TextureChannel::G:    return vk::ComponentSwizzle::eG;
+      case TextureChannel::B:    return vk::ComponentSwizzle::eB;
+      case TextureChannel::A:    return vk::ComponentSwizzle::eA;
+      case TextureChannel::Zero: return vk::ComponentSwizzle::eZero;
+      case TextureChannel::One:  return vk::ComponentSwizzle::eOne;
+    }
+    return vk::ComponentSwizzle::eIdentity;
+  };
+  return { component(swizzle.r), component(swizzle.g), component(swizzle.b), component(swizzle.a) };
 }
 
 vk::SampleCountFlagBits getSampleCount(uint8_t samples) {

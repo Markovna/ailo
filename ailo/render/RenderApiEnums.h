@@ -100,6 +100,25 @@ enum class TextureType : uint8_t {
     Cubemap,
 };
 
+enum class TextureChannel : uint8_t {
+    R,
+    G,
+    B,
+    A,
+    Zero,
+    One,
+};
+
+// Which stored channel each sampled channel reads.
+struct TextureSwizzle {
+    TextureChannel r = TextureChannel::R;
+    TextureChannel g = TextureChannel::G;
+    TextureChannel b = TextureChannel::B;
+    TextureChannel a = TextureChannel::A;
+
+    bool operator==(const TextureSwizzle&) const = default;
+};
+
 enum class TextureFormat : uint8_t {
     RGBA8,
     RGBA8_SRGB,
@@ -115,7 +134,14 @@ enum class TextureFormat : uint8_t {
     BC6H,       // rgb half float, unsigned
     BC7,        // rgba
     BC7_SRGB,
-    // Texture packages store the values above, so new formats go at the end.
+    // ASTC LDR, 16 bytes per block of NxN texels.
+    ASTC_4x4,
+    ASTC_4x4_SRGB,
+    ASTC_6x6,
+    ASTC_6x6_SRGB,
+    ASTC_8x8,
+    ASTC_8x8_SRGB,
+    RG11B10F,   // rgb unsigned float, 4 bytes
     R8,
     DEPTH32F,
 };
@@ -175,23 +201,46 @@ constexpr std::string_view toString(TextureFormat format) {
         case TextureFormat::BC6H:       return "bc6h";
         case TextureFormat::BC7:        return "bc7";
         case TextureFormat::BC7_SRGB:   return "bc7_srgb";
+        case TextureFormat::ASTC_4x4:      return "astc4x4";
+        case TextureFormat::ASTC_4x4_SRGB: return "astc4x4_srgb";
+        case TextureFormat::ASTC_6x6:      return "astc6x6";
+        case TextureFormat::ASTC_6x6_SRGB: return "astc6x6_srgb";
+        case TextureFormat::ASTC_8x8:      return "astc8x8";
+        case TextureFormat::ASTC_8x8_SRGB: return "astc8x8_srgb";
+        case TextureFormat::RG11B10F:   return "rg11b10f";
         case TextureFormat::R8:         return "r8";
         case TextureFormat::DEPTH32F:   return "depth32f";
     }
     return "?";
 }
 
-// Texels per block side: 1 for uncompressed formats, 4 for block-compressed ones.
+// Texels per block side: 1 for uncompressed formats, N for block-compressed ones (all blocks are square).
 constexpr uint32_t blockExtent(TextureFormat format) {
     switch (format) {
         case TextureFormat::RGBA8:
         case TextureFormat::RGBA8_SRGB:
         case TextureFormat::RGBA32F:
         case TextureFormat::RGBA16F:
+        case TextureFormat::RG11B10F:
         case TextureFormat::R8:
-        case TextureFormat::DEPTH32F: return 1;
-        default:                      return 4;
+        case TextureFormat::DEPTH32F:      return 1;
+        case TextureFormat::BC1:
+        case TextureFormat::BC1_SRGB:
+        case TextureFormat::BC3:
+        case TextureFormat::BC3_SRGB:
+        case TextureFormat::BC4:
+        case TextureFormat::BC5:
+        case TextureFormat::BC6H:
+        case TextureFormat::BC7:
+        case TextureFormat::BC7_SRGB:
+        case TextureFormat::ASTC_4x4:
+        case TextureFormat::ASTC_4x4_SRGB: return 4;
+        case TextureFormat::ASTC_6x6:
+        case TextureFormat::ASTC_6x6_SRGB: return 6;
+        case TextureFormat::ASTC_8x8:
+        case TextureFormat::ASTC_8x8_SRGB: return 8;
     }
+    return 1;
 }
 
 // Bytes per texel for uncompressed formats, per block for compressed ones.
@@ -200,6 +249,7 @@ constexpr uint32_t blockBytes(TextureFormat format) {
         case TextureFormat::R8:         return 1;
         case TextureFormat::RGBA8:
         case TextureFormat::RGBA8_SRGB:
+        case TextureFormat::RG11B10F:
         case TextureFormat::DEPTH32F:   return 4;
         case TextureFormat::RGBA32F:    return 16;
         case TextureFormat::RGBA16F:    return 8;
@@ -211,7 +261,13 @@ constexpr uint32_t blockBytes(TextureFormat format) {
         case TextureFormat::BC5:
         case TextureFormat::BC6H:
         case TextureFormat::BC7:
-        case TextureFormat::BC7_SRGB:   return 16;
+        case TextureFormat::BC7_SRGB:
+        case TextureFormat::ASTC_4x4:
+        case TextureFormat::ASTC_4x4_SRGB:
+        case TextureFormat::ASTC_6x6:
+        case TextureFormat::ASTC_6x6_SRGB:
+        case TextureFormat::ASTC_8x8:
+        case TextureFormat::ASTC_8x8_SRGB: return 16;
     }
     return 0;
 }
@@ -225,8 +281,11 @@ constexpr bool isSrgb(TextureFormat format) {
         case TextureFormat::RGBA8_SRGB:
         case TextureFormat::BC1_SRGB:
         case TextureFormat::BC3_SRGB:
-        case TextureFormat::BC7_SRGB: return true;
-        default:                      return false;
+        case TextureFormat::BC7_SRGB:
+        case TextureFormat::ASTC_4x4_SRGB:
+        case TextureFormat::ASTC_6x6_SRGB:
+        case TextureFormat::ASTC_8x8_SRGB: return true;
+        default:                           return false;
     }
 }
 
@@ -238,6 +297,18 @@ constexpr std::string_view toString(TextureType type) {
     switch (type) {
         case TextureType::Texture2D: return "2d";
         case TextureType::Cubemap:   return "cubemap";
+    }
+    return "?";
+}
+
+constexpr std::string_view toString(TextureChannel channel) {
+    switch (channel) {
+        case TextureChannel::R:    return "r";
+        case TextureChannel::G:    return "g";
+        case TextureChannel::B:    return "b";
+        case TextureChannel::A:    return "a";
+        case TextureChannel::Zero: return "0";
+        case TextureChannel::One:  return "1";
     }
     return "?";
 }

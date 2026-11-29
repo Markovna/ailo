@@ -87,7 +87,6 @@ VulkanDevice::VulkanDevice() {
     m_physicalDevice = physicalDeviceSearchResult.physicalDevice;
     m_graphicsQueueFamilyIndex = physicalDeviceSearchResult.graphicsQueueFamilyIndex;
     m_msaaSamples = getMaxUsableSampleCount();
-    m_textureCompressionBC = m_physicalDevice.getFeatures().textureCompressionBC;
 
     constexpr float queuePriority = 1.0f;
     vk::DeviceQueueCreateInfo queueCreateInfo{};
@@ -95,9 +94,11 @@ VulkanDevice::VulkanDevice() {
     queueCreateInfo.queueCount = 1;
     queueCreateInfo.pQueuePriorities = &queuePriority;
 
+    const auto supportedFeatures = m_physicalDevice.getFeatures();
     vk::PhysicalDeviceFeatures deviceFeatures{};
     deviceFeatures.samplerAnisotropy = true;
-    deviceFeatures.textureCompressionBC = m_textureCompressionBC;
+    deviceFeatures.textureCompressionBC = supportedFeatures.textureCompressionBC;
+    deviceFeatures.textureCompressionASTC_LDR = supportedFeatures.textureCompressionASTC_LDR;
 
     vk::PhysicalDeviceVulkan12Features deviceFeatures12{};
     deviceFeatures12.timelineSemaphore = true;

@@ -169,6 +169,64 @@ void testCompressedLayout() {
     CHECK(contains(error, "bc1"));
 }
 
+void testAstcLayout() {
+    CHECK(blockExtent(TextureFormat::ASTC_4x4) == 4 && blockExtent(TextureFormat::ASTC_6x6_SRGB) == 6 &&
+          blockExtent(TextureFormat::ASTC_8x8) == 8);
+    CHECK(blockBytes(TextureFormat::ASTC_8x8_SRGB) == 16 && isCompressed(TextureFormat::ASTC_6x6));
+    CHECK(isSrgb(TextureFormat::ASTC_4x4_SRGB) && !isSrgb(TextureFormat::ASTC_8x8));
+
+    // 37x19 astc 6x6, 6 levels: 7x4 blocks, 18x9 (3x2), 9x4 (2x1), 4x2, 2x1 and 1x1 (one block each).
+    TexturePackage astc;
+    astc.format = TextureFormat::ASTC_6x6_SRGB;
+    astc.width = 37;
+    astc.height = 19;
+    astc.levels = 6;
+    CHECK_EQ(astc.imageSize(0), 7 * 4 * 16);
+    CHECK_EQ(astc.imageSize(1), 3 * 2 * 16);
+    CHECK_EQ(astc.imageSize(2), 2 * 1 * 16);
+    CHECK(astc.imageSize(3) == 16 && astc.imageSize(4) == 16 && astc.imageSize(5) == 16);
+    astc.data.resize(astc.expectedDataSize());
+    CHECK_EQ(astc.data.size(), (28 + 6 + 2 + 3) * 16);
+
+    std::string error;
+    auto restored = TexturePackage::deserialize(astc.serialize(), error);
+    REQUIRE(restored && error.empty());
+    CHECK_EQ(restored->format, TextureFormat::ASTC_6x6_SRGB);
+    CHECK_EQ(restored->data.size(), astc.data.size());
+
+    CHECK(!isCompressed(TextureFormat::RG11B10F) && blockBytes(TextureFormat::RG11B10F) == 4);
+    TexturePackage packed;
+    packed.format = TextureFormat::RG11B10F;
+    packed.width = 3;
+    packed.height = 2;
+    packed.data.resize(packed.expectedDataSize());
+    CHECK_EQ(packed.data.size(), 3 * 2 * 4);
+    restored = TexturePackage::deserialize(packed.serialize(), error);
+    CHECK(restored && restored->format == TextureFormat::RG11B10F);
+}
+
+void testSwizzle() {
+    using ailo::TextureChannel;
+    auto pkg = makeCubemapWithLevels();
+    std::string error;
+    auto restored = TexturePackage::deserialize(pkg.serialize(), error);
+    REQUIRE(restored);
+    CHECK(restored->swizzle == ailo::TextureSwizzle {});
+
+    pkg.swizzle = { TextureChannel::R, TextureChannel::A, TextureChannel::Zero, TextureChannel::One };
+    auto data = pkg.serialize();
+    restored = TexturePackage::deserialize(data, error);
+    REQUIRE(restored);
+    CHECK(restored->swizzle == pkg.swizzle);
+
+    // The swizzle ends the INFO chunk: magic, version, chunk tag and size, then 15 bytes of fields.
+    constexpr size_t kSwizzleOffset = 8 + 8 + 15;
+    REQUIRE_EQ(data[kSwizzleOffset + 1], uint8_t(TextureChannel::A));
+    data[kSwizzleOffset + 1] = uint8_t(TextureChannel::One) + 1;
+    CHECK(!TexturePackage::deserialize(data, error));
+    CHECK(contains(error, "corrupt"));
+}
+
 void testRoundTrip() {
     auto cube = makeCubemapWithLevels();
     std::string error;
@@ -240,15 +298,12 @@ void testDeserializeRejectsBadPackages() {
     CHECK(!TexturePackage::deserialize(notSquare.serialize(), error));
     CHECK(contains(error, "square"));
 
-    for (auto format : { TextureFormat::R8, TextureFormat::DEPTH32F }) {
-        TexturePackage engineOnly;
-        engineOnly.format = format;
-        engineOnly.width = 2;
-        engineOnly.height = 2;
-        engineOnly.data.resize(engineOnly.expectedDataSize());
-        CHECK(contains(engineOnly.validate(), "cannot be packaged"));
-        CHECK(!TexturePackage::deserialize(engineOnly.serialize(), error));
-    }
+    TexturePackage unknownFormat;
+    unknownFormat.format = TextureFormat(200);
+    unknownFormat.width = 2;
+    unknownFormat.height = 2;
+    CHECK(!TexturePackage::deserialize(unknownFormat.serialize(), error));
+    CHECK(contains(error, "unknown texture format 200"));
 
     TexturePackage empty;
     CHECK(!TexturePackage::deserialize(empty.serialize(), error));
@@ -522,6 +577,8 @@ void runTextureTests() {
     ailo::test::run("texture/testRoundTrip", testRoundTrip);
     ailo::test::run("texture/testHalfFloat", testHalfFloat);
     ailo::test::run("texture/testCompressedLayout", testCompressedLayout);
+    ailo::test::run("texture/testAstcLayout", testAstcLayout);
+    ailo::test::run("texture/testSwizzle", testSwizzle);
     ailo::test::run("texture/testDeserializeRejectsBadPackages", testDeserializeRejectsBadPackages);
     ailo::test::run("texture/testDeserializeSkipsUnknownChunks", testDeserializeSkipsUnknownChunks);
     ailo::test::run("texture/testPackFromPixels", testPackFromPixels);

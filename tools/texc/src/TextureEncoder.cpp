@@ -8,6 +8,7 @@
 #include <thread>
 #include <vector>
 
+#include "astcenc.h"
 #include "encoder/basisu_bc7e_scalar.h"
 #include "encoder/basisu_enc.h"
 #include "transcoder/basisu_astc_hdr_core.h"
@@ -17,15 +18,12 @@
 #include "utils/Utils.h"
 
 using namespace ailo::texture;
+using ailo::TextureChannel;
 using ailo::TextureFormat;
 
 namespace texc {
 
 namespace {
-
-bool isHdrFormat(TextureFormat format) {
-    return format == TextureFormat::BC6H || format == TextureFormat::RGBA16F || format == TextureFormat::RGBA32F;
-}
 
 void initEncoders() {
     static std::once_flag once;
@@ -47,6 +45,92 @@ void parallelFor(uint32_t count, F&& fn) {
     utils::scope_exit joinAll([&] { for (auto& thread : pool) thread.join(); });
     for (uint32_t t = 1; t < threads; t++) pool.emplace_back(worker);
     worker();
+}
+
+// Runs fn(threadIndex) on count threads, the calling one included, and waits for them.
+template<typename F>
+void onThreads(uint32_t count, F&& fn) {
+    std::vector<std::thread> pool;
+    utils::scope_exit joinAll([&] { for (auto& thread : pool) thread.join(); });
+    for (uint32_t t = 1; t < count; t++) pool.emplace_back(fn, t);
+    fn(0u);
+}
+
+// Rounds a half float without sign to an unsigned float with mantissaBits of mantissa: both have a 5-bit exponent with
+// the same bias, so dropping low mantissa bits converts it, and a carry out of the mantissa bumps the exponent.
+uint32_t halfToUfloat(basist::half_float half, uint32_t mantissaBits) {
+    const uint32_t shift = 10 - mantissaBits;
+    const uint32_t maxFinite = (30u << mantissaBits) | ((1u << mantissaBits) - 1);
+    return std::min((uint32_t(half) + (1u << (shift - 1))) >> shift, maxFinite);
+}
+
+uint32_t packRg11b10f(const float* rgb) {
+    basist::half_float half[3];
+    for (uint32_t c = 0; c < 3; c++) {
+        const float value = std::isnan(rgb[c]) ? 0.0f : std::clamp(rgb[c], 0.0f, float(basist::MAX_HALF_FLOAT));
+        half[c] = basist::float_to_half(value);
+    }
+    return halfToUfloat(half[0], 6) | halfToUfloat(half[1], 6) << 11 | halfToUfloat(half[2], 5) << 22;
+}
+
+// Compresses every image of source into pkg (already sized for its ASTC format). One context, which is slow to set up,
+// serves all levels and faces; each image is split across all cores.
+bool encodeAstc(const TexturePackage& source, TexturePackage& pkg, Usage usage, Quality quality, bool alpha,
+                std::string& error) {
+    auto fail = [&](astcenc_error status) {
+        error = std::string("astcenc: ") + astcenc_get_error_string(status);
+        return false;
+    };
+
+    float preset = ASTCENC_PRE_MEDIUM;
+    switch (quality) {
+        case Quality::Low:    preset = ASTCENC_PRE_FAST; break;
+        case Quality::Normal: preset = ASTCENC_PRE_MEDIUM; break;
+        case Quality::High:   preset = ASTCENC_PRE_THOROUGH; break;
+    }
+    const uint32_t block = blockExtent(pkg.format);
+    const astcenc_profile profile = isSrgb(pkg.format) ? ASTCENC_PRF_LDR_SRGB : ASTCENC_PRF_LDR;
+    const unsigned flags = usage == Usage::Normal ? ASTCENC_FLG_MAP_NORMAL : 0;
+
+    astcenc_config config;
+    if (auto status = astcenc_config_init(profile, block, block, 1, preset, flags, &config); status != ASTCENC_SUCCESS) {
+        return fail(status);
+    }
+    const uint32_t threads = std::max(std::thread::hardware_concurrency(), 1u);
+    astcenc_context* context = nullptr;
+    if (auto status = astcenc_context_alloc(&config, threads, &context, nullptr); status != ASTCENC_SUCCESS) {
+        return fail(status);
+    }
+    utils::scope_exit freeContext([&] { astcenc_context_free(context); });
+
+    // A constant alpha costs no bits.
+    astcenc_swizzle swizzle { ASTCENC_SWZ_R, ASTCENC_SWZ_G, ASTCENC_SWZ_B, alpha ? ASTCENC_SWZ_A : ASTCENC_SWZ_1 };
+    if (usage == Usage::Normal) {
+        // ASTC has no two-channel mode; luminance + alpha endpoints are its cheapest equivalent.
+        swizzle = { ASTCENC_SWZ_R, ASTCENC_SWZ_R, ASTCENC_SWZ_R, ASTCENC_SWZ_G };
+        pkg.swizzle = { TextureChannel::R, TextureChannel::A, TextureChannel::Zero, TextureChannel::One };
+    }
+
+    for (uint32_t level = 0; level < pkg.levels; level++) {
+        for (uint32_t layer = 0; layer < pkg.layers(); layer++) {
+            auto src = source.image(level, layer);
+            auto dst = pkg.image(level, layer);
+            uint8_t* out = pkg.data.data() + (dst.data() - pkg.data.data());
+
+            // astcenc reads the slices without writing them, though they are not declared const.
+            void* slice = const_cast<uint8_t*>(src.data());
+            astcenc_image image { pkg.levelWidth(level), pkg.levelHeight(level), 1, ASTCENC_TYPE_U8, &slice };
+
+            std::atomic<astcenc_error> status = ASTCENC_SUCCESS;
+            onThreads(threads, [&](uint32_t thread) {
+                auto result = astcenc_compress_image(context, &image, &swizzle, out, dst.size(), thread);
+                if (result != ASTCENC_SUCCESS) status = result;
+            });
+            if (status != ASTCENC_SUCCESS) return fail(status);
+            astcenc_compress_reset(context);
+        }
+    }
+    return true;
 }
 
 struct Encoder {
@@ -164,8 +248,8 @@ bool hasAlpha(const TexturePackage& pkg) {
     return false;
 }
 
-std::optional<TexturePackage> encodeTexture(const TexturePackage& source, TextureFormat format, Quality quality,
-                                            std::string& error) {
+std::optional<TexturePackage> encodeTexture(const TexturePackage& source, TextureFormat format, Usage usage,
+                                            Quality quality, bool alpha, std::string& error) {
     const bool hdrSource = source.format == TextureFormat::RGBA32F;
     if (source.format != TextureFormat::RGBA8 && source.format != TextureFormat::RGBA8_SRGB && !hdrSource) {
         error = "cannot encode a " + std::string(toString(source.format)) + " package";
@@ -184,6 +268,13 @@ std::optional<TexturePackage> encodeTexture(const TexturePackage& source, Textur
     pkg.format = format;
     pkg.data.assign(pkg.expectedDataSize(), 0);
 
+    if (isAstc(format)) {
+        if (!encodeAstc(source, pkg, usage, quality, alpha, error)) return std::nullopt;
+        error = pkg.validate();
+        if (!error.empty()) return std::nullopt;
+        return pkg;
+    }
+
     for (uint32_t level = 0; level < pkg.levels; level++) {
         const uint32_t width = pkg.levelWidth(level), height = pkg.levelHeight(level);
         for (uint32_t layer = 0; layer < pkg.layers(); layer++) {
@@ -197,6 +288,13 @@ std::optional<TexturePackage> encodeTexture(const TexturePackage& source, Textur
                     const basist::half_float half = basist::float_to_half(
                         std::clamp(value, -float(basist::MAX_HALF_FLOAT), float(basist::MAX_HALF_FLOAT)));
                     std::memcpy(dst + i * sizeof(half), &half, sizeof(half));
+                }
+            } else if (format == TextureFormat::RG11B10F) {
+                for (size_t i = 0; i < src.size() / (4 * sizeof(float)); i++) {
+                    float rgba[4];
+                    std::memcpy(rgba, src.data() + i * sizeof(rgba), sizeof(rgba));
+                    const uint32_t packed = packRg11b10f(rgba);
+                    std::memcpy(dst + i * sizeof(packed), &packed, sizeof(packed));
                 }
             } else if (!isCompressed(format)) {
                 std::memcpy(dst, src.data(), src.size());

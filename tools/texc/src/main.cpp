@@ -63,7 +63,9 @@ int dump(const fs::path& path) {
               << "layers:          " << pkg->layers() << "\n"
               << "levels:          " << pkg->levels << "\n"
               << "generateMipmaps: " << pkg->generateMipmaps << " (" << pkg->allocatedLevels() << " levels allocated)\n"
-              << "data:            " << pkg->data.size() << " bytes\n";
+              << "swizzle:         " << toString(pkg->swizzle.r) << toString(pkg->swizzle.g)
+                                     << toString(pkg->swizzle.b) << toString(pkg->swizzle.a) << "\n"
+              << "data:           " << pkg->data.size() << " bytes\n";
     return 0;
 }
 
@@ -154,17 +156,18 @@ int main(int argc, char** argv) {
     }
 
     TextureFormat format;
+    const bool alpha = def.usage == Usage::Color && def.alpha.value_or(hasAlpha(*pkg));
     // A "format" the target lacks falls back to the table, so that one .tex file works for every target.
     if (def.format && supports(target, *def.format)) {
         format = *def.format;
     } else {
-        const bool alpha = def.usage == Usage::Color && def.alpha.value_or(hasAlpha(*pkg));
         format = chooseFormat(target, *def.usage, def.quality, alpha);
         if (def.usage == Usage::Color && def.options.srgb) format = *withSrgb(format);
     }
 
-    // The engine generates mipmaps only for uncompressed images.
-    if (isCompressed(format) && pkg->generateMipmaps) {
+    // The engine generates mipmaps by blitting, which compressed formats can't do and rg11b10f may not (it need not be
+    // a blit destination in Vulkan).
+    if ((isCompressed(format) || format == TextureFormat::RG11B10F) && pkg->generateMipmaps) {
         pkg->generateMipmaps = false;
         if (!generateMipLevels(*pkg, error)) {
             std::cerr << sourceName << ": error: " << error << "\n";
@@ -172,7 +175,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    pkg = encodeTexture(*pkg, format, def.quality, error);
+    pkg = encodeTexture(*pkg, format, *def.usage, def.quality, alpha, error);
     if (!pkg) {
         std::cerr << sourceName << ": error: " << error << "\n";
         return 1;

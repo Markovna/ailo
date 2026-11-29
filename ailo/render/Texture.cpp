@@ -8,8 +8,9 @@
 
 namespace ailo {
 
-Texture::Texture(RenderAPI* renderApi, TextureType type, TextureFormat format, TextureUsage usage, uint32_t width, uint32_t height, uint8_t levels)
-    : m_handle(renderApi->createTexture(type, format, usage, width, height, levels)), m_levels(levels) {
+Texture::Texture(RenderAPI* renderApi, TextureType type, TextureFormat format, TextureUsage usage, uint32_t width, uint32_t height, uint8_t levels,
+                 TextureSwizzle swizzle)
+    : m_handle(renderApi->createTexture(type, format, usage, width, height, levels, 1, swizzle)), m_levels(levels) {
 }
 
 void Texture::updateImage(RenderAPI* renderApi, const void* data, size_t dataSize, uint32_t width, uint32_t height, uint32_t xOffset,
@@ -27,7 +28,7 @@ void Texture::generateMipmaps(RenderAPI* renderApi) {
 
 Texture Texture::fromPackage(RenderAPI* renderApi, const texture::TexturePackage& pkg) {
     Texture tex(renderApi, pkg.type, pkg.format, TextureUsage::Sampled, pkg.width, pkg.height,
-                pkg.allocatedLevels());
+                pkg.allocatedLevels(), pkg.swizzle);
 
     // Levels are stored level-major, so all layers of a level are contiguous and upload in one copy.
     for (uint32_t level = 0; level < pkg.levels; level++) {
