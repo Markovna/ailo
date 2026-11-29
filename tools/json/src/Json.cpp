@@ -1,6 +1,8 @@
 #include "Json.h"
 
-#include <charconv>
+#include <system_error>
+
+#include <fast_float/fast_float.h>
 
 namespace ailo::json {
 
@@ -154,7 +156,7 @@ private:
             else break;
         }
         double value = 0.0;
-        auto [end, ec] = std::from_chars(m_text.data() + start, m_text.data() + m_pos, value);
+        auto [end, ec] = fast_float::from_chars(m_text.data() + start, m_text.data() + m_pos, value);
         if (ec != std::errc() || end != m_text.data() + m_pos) fail("invalid number");
         return value;
     }

@@ -200,6 +200,7 @@ target_link_libraries(ailo
         EnTT::EnTT
         imgui
         Jolt
+        fast_float
         ailo_material
         ailo_lighting
     PRIVATE

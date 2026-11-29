@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -10,9 +9,12 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+#include <fast_float/fast_float.h>
 
 // A small expression language compiled to stack-machine bytecode.
 //
@@ -350,7 +352,7 @@ private:
 
             if (isDigit(c) || (c == '.' && i + 1 < m_source.size() && isDigit(m_source[i + 1]))) {
                 float v = 0.0f;
-                const auto r = std::from_chars(m_source.data() + i, m_source.data() + m_source.size(), v);
+                const auto r = fast_float::from_chars(m_source.data() + i, m_source.data() + m_source.size(), v);
                 if (r.ec != std::errc()) {
                     failAt("Failed to parse number", i);
                 }

@@ -74,6 +74,7 @@ add_subdirectory(third_party/stb_image)
 add_subdirectory(third_party/vkmemalloc)
 add_subdirectory(third_party/entt)
 add_subdirectory(third_party/imgui)
+add_subdirectory(third_party/fast_float)
 
 set(AILO_HOST_TOOLS_DIR "" CACHE PATH "Folder with prebuilt build tools (a desktop build's asset_tools), used instead of building them")
 if(CMAKE_CROSSCOMPILING AND NOT AILO_HOST_TOOLS_DIR)

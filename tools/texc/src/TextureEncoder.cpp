@@ -14,6 +14,8 @@
 #include "transcoder/basisu_transcoder_internal.h"
 #include "transcoder/basisu_transcoder_uastc.h"
 
+#include "utils/Utils.h"
+
 using namespace ailo::texture;
 using ailo::TextureFormat;
 
@@ -41,7 +43,8 @@ void parallelFor(uint32_t count, F&& fn) {
     auto worker = [&] {
         for (uint32_t i = next++; i < count; i = next++) fn(i);
     };
-    std::vector<std::jthread> pool;
+    std::vector<std::thread> pool;
+    utils::scope_exit joinAll([&] { for (auto& thread : pool) thread.join(); });
     for (uint32_t t = 1; t < threads; t++) pool.emplace_back(worker);
     worker();
 }
