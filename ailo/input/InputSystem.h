@@ -4,6 +4,7 @@
 #include <queue>
 #include <array>
 #include <functional>
+#include <span>
 #include <vector>
 
 #include "entt/container/dense_map.hpp"
@@ -31,6 +32,9 @@ public:
     void getMousePosition(double& x, double& y) const;
     void getMouseDelta(double& deltaX, double& deltaY) const;
 
+    std::span<const Touch> touches() const { return m_touches; }
+    const Touch* touch(uint32_t id) const;
+
     void clearEvents() { m_eventQueue = std::queue<Event>(); }
 
     template<typename T>
@@ -56,6 +60,7 @@ private:
     bool m_hasMousePosition = false;
     double m_mouseDeltaX = 0.0;
     double m_mouseDeltaY = 0.0;
+    std::vector<Touch> m_touches;
 
     template<typename T>
     void notify(const T& e) {
@@ -73,6 +78,10 @@ private:
     void onMouseButtonPressed(MouseButtonPressedEvent&);
     void onMouseButtonReleased(MouseButtonReleasedEvent&);
     void onMouseMoved(MouseMovedEvent&);
+    void onTouchPressed(TouchPressedEvent&);
+    void onTouchMoved(TouchMovedEvent&);
+    void onTouchReleased(TouchReleasedEvent&);
+    Touch* findDownTouch(uint32_t id);
 };
 
 

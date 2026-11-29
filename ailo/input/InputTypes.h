@@ -188,6 +188,41 @@ struct MouseScrolledEvent {
     double yOffset = 0.0;
 };
 
+struct TouchPressedEvent {
+    uint32_t id = 0;
+    double x = 0.0;
+    double y = 0.0;
+};
+
+struct TouchMovedEvent {
+    uint32_t id = 0;
+    double x = 0.0;
+    double y = 0.0;
+    double deltaX = 0.0;
+    double deltaY = 0.0;
+};
+
+struct TouchReleasedEvent {
+    uint32_t id = 0;
+    double x = 0.0;
+    double y = 0.0;
+    bool canceled = false;
+};
+
+struct Touch {
+    uint32_t id = 0;
+    double x = 0.0;
+    double y = 0.0;
+    double startX = 0.0;
+    double startY = 0.0;
+    // Movement since the last InputSystem::processEvents.
+    double deltaX = 0.0;
+    double deltaY = 0.0;
+    bool pressedThisFrame = false;
+    bool releasedThisFrame = false;
+    bool canceled = false;
+};
+
 // Event variant type
 class Event : public std::variant<
     KeyPressedEvent,
@@ -196,7 +231,10 @@ class Event : public std::variant<
     MouseButtonPressedEvent,
     MouseButtonReleasedEvent,
     MouseMovedEvent,
-    MouseScrolledEvent
+    MouseScrolledEvent,
+    TouchPressedEvent,
+    TouchMovedEvent,
+    TouchReleasedEvent
 > {
 public:
     using base = std::variant<
@@ -206,7 +244,10 @@ public:
                     MouseButtonPressedEvent,
                     MouseButtonReleasedEvent,
                     MouseMovedEvent,
-                    MouseScrolledEvent
+                    MouseScrolledEvent,
+                    TouchPressedEvent,
+                    TouchMovedEvent,
+                    TouchReleasedEvent
                 >;
     using base::base;
     using base::operator=;

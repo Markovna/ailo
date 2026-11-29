@@ -17,6 +17,7 @@ add_executable(ailo_tests
         foot_marker_tests.cpp
         move_only_function_tests.cpp
         render_import_tests.cpp
+        input_tests.cpp
         # modelc's foot marker detection works on package types, so it's tested here.
         ${CMAKE_SOURCE_DIR}/tools/modelc/src/FootMarkers.cpp
 )
