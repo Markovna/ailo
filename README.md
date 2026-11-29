@@ -14,6 +14,13 @@ ailo is a game engine with physically based renderer written in C++23 on Vulkan.
 - **Physics**: Jolt Physics integration with static, kinematic and dynamic bodies and interpolated rendering.
 - **Tooling**: Dear ImGui overlay.
 
+## Supported platforms
+
+- **Windows**: MSVC or MinGW GCC.
+- **Linux**: X11, GCC.
+- **macOS**: Vulkan through MoltenVK.
+- **Android**: arm64 devices with Vulkan 1.2.
+
 ## Samples
 
 The samples live in `samples/`.
