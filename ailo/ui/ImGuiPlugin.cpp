@@ -1,5 +1,8 @@
 #include "ImGuiPlugin.h"
 
+#include <cfloat>
+#include <optional>
+
 #include <imgui.h>
 
 #include "app/App.h"
@@ -11,6 +14,49 @@
 namespace ailo {
 
 namespace {
+
+// The touch that drives ImGui's mouse: the first finger that goes down while no other one does.
+struct ImGuiTouch {
+    std::optional<uint32_t> id;
+};
+
+void subscribeTouch(InputSystem& input, ImGuiTouch& touch) {
+    input.subscribe<TouchPressedEvent>([&touch](const TouchPressedEvent& e) {
+        if (touch.id) {
+            return;
+        }
+        touch.id = e.id;
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+        io.AddMousePosEvent(static_cast<float>(e.x), static_cast<float>(e.y));
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    });
+
+    input.subscribe<TouchMovedEvent>([&touch](const TouchMovedEvent& e) {
+        if (touch.id != e.id) {
+            return;
+        }
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+        io.AddMousePosEvent(static_cast<float>(e.x), static_cast<float>(e.y));
+    });
+
+    input.subscribe<TouchReleasedEvent>([&touch](const TouchReleasedEvent& e) {
+        if (touch.id != e.id) {
+            return;
+        }
+        touch.id.reset();
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+        // A canceled touch is released away from everything, so it doesn't click what it was on.
+        if (!e.canceled) {
+            io.AddMousePosEvent(static_cast<float>(e.x), static_cast<float>(e.y));
+        }
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        // A finger doesn't hover once lifted: without this the last touched widget stays hovered.
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+    });
+}
 
 void subscribeInput(InputSystem& input) {
     input.subscribe<KeyPressedEvent>([](const KeyPressedEvent& e) {
@@ -76,6 +122,7 @@ void ImGuiPlugin::build(App& app) {
     });
 
     subscribeInput(app.resource<InputSystem>());
+    subscribeTouch(app.resource<InputSystem>(), app.insertResource<ImGuiTouch>());
 
     app.addSystem(Stage::PreUpdate, beginFrame, "ImGuiPlugin::beginFrame");
     app.addSystem(Stage::Last, endFrame, "ImGuiPlugin::endFrame");

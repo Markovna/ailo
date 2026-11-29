@@ -1,6 +1,8 @@
 #include "OrbitCameraPlugin.h"
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -30,10 +32,16 @@ struct OrbitCameraInput {
     double lastY = 0.0;
 
     glm::vec2 rotateDelta { 0.0f };
+    glm::vec2 touchRotateDelta { 0.0f };
     glm::vec2 panDelta { 0.0f };
     glm::vec2 lookDelta { 0.0f };
     float scroll = 0.0f;
     float flyScroll = 0.0f;
+    // Distance multiplier from pinching.
+    float pinch = 1.0f;
+
+    // Touches that drive the camera: the ones that didn't start on ImGui.
+    std::vector<uint32_t> touches;
 };
 
 bool mouseCaptured(World& world) {
@@ -94,6 +102,47 @@ void subscribeInput(World& world, InputSystem& input, OrbitCameraInput& state) {
     });
 }
 
+// Runs in Update, after ImGui's NewFrame has seen this frame's presses, so InputCapture::mouse tells whether a new
+// touch landed on UI. Subscribing to the press event would only see the previous frame's capture, and a finger
+// doesn't hover before it touches.
+void gatherTouches(OrbitCameraInput& state, const InputSystem& input, World& world) {
+    const bool captured = mouseCaptured(world);
+    for (const Touch& t : input.touches()) {
+        if (t.pressedThisFrame && !t.releasedThisFrame && !captured && !std::ranges::contains(state.touches, t.id)) {
+            state.touches.push_back(t.id);
+        }
+    }
+
+    std::vector<const Touch*> active;
+    for (uint32_t id : state.touches) {
+        const Touch* t = input.touch(id);
+        if (t && !t->canceled) {
+            active.push_back(t);
+        }
+    }
+
+    if (active.size() == 1) {
+        state.touchRotateDelta += glm::vec2(active[0]->deltaX, active[0]->deltaY);
+    } else if (active.size() >= 2) {
+        const glm::vec2 a(active[0]->x, active[0]->y);
+        const glm::vec2 b(active[1]->x, active[1]->y);
+        const glm::vec2 prevA = a - glm::vec2(active[0]->deltaX, active[0]->deltaY);
+        const glm::vec2 prevB = b - glm::vec2(active[1]->deltaX, active[1]->deltaY);
+
+        state.panDelta += (a + b - prevA - prevB) * 0.5f;
+        const float span = glm::distance(a, b);
+        const float prevSpan = glm::distance(prevA, prevB);
+        if (span > 1.0f && prevSpan > 1.0f) {
+            state.pinch *= prevSpan / span;
+        }
+    }
+
+    std::erase_if(state.touches, [&input](uint32_t id) {
+        const Touch* t = input.touch(id);
+        return !t || t->releasedThisFrame;
+    });
+}
+
 void rotate(OrbitCamera& orbit, glm::vec2 delta) {
     orbit.yaw += delta.x * orbit.rotateSpeed;
     // Clamp pitch to avoid flipping over the poles
@@ -131,6 +180,7 @@ void applyMove(OrbitCamera& orbit, glm::vec3 move, bool fast, float dt) {
 
 void applyInput(OrbitCamera& orbit, const OrbitCameraInput& input) {
     rotate(orbit, input.rotateDelta);
+    rotate(orbit, input.touchRotateDelta * (orbit.touchRotateSpeed / orbit.rotateSpeed));
 
     if (input.panDelta != glm::vec2(0.0f)) {
         glm::vec3 forward = glm::normalize(orbit.target - orbit.position());
@@ -142,12 +192,14 @@ void applyInput(OrbitCamera& orbit, const OrbitCameraInput& input) {
         orbit.target += up * input.panDelta.y * panSpeed;
     }
 
-    orbit.distance = glm::clamp(orbit.distance - input.scroll * orbit.zoomSpeed, orbit.minDistance, orbit.maxDistance);
+    orbit.distance = glm::clamp((orbit.distance - input.scroll * orbit.zoomSpeed) * input.pinch,
+        orbit.minDistance, orbit.maxDistance);
 }
 
 void updateCameras(OrbitCameraInput& input, const InputSystem& keys, const Time& time, World& world,
     Query<OrbitCamera, TransformComponent, Exclude<Disabled>> cameras) {
     auto& registry = world.scene().registry();
+    gatherTouches(input, keys, world);
 
     const bool flying = input.mode == DragMode::Look;
     const bool useKeys = !keyboardCaptured(world);
@@ -171,10 +223,12 @@ void updateCameras(OrbitCameraInput& input, const InputSystem& keys, const Time&
     }
 
     input.rotateDelta = glm::vec2(0.0f);
+    input.touchRotateDelta = glm::vec2(0.0f);
     input.panDelta = glm::vec2(0.0f);
     input.lookDelta = glm::vec2(0.0f);
     input.scroll = 0.0f;
     input.flyScroll = 0.0f;
+    input.pinch = 1.0f;
 }
 
 }

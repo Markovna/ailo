@@ -5,8 +5,8 @@
 #include "platform/PlatformPlugin.h"
 #include "render/RenderPlugin.h"
 #include "ui/ImGuiPlugin.h"
+#include "utils/Log.h"
 
-#include <iostream>
 #include <stdexcept>
 
 int ailoMain(int, char**) {
@@ -24,7 +24,7 @@ int ailoMain(int, char**) {
             .addPlugin(AsteroidsPlugin {})
             .run();
     } catch (const std::exception& e) {
-        std::cerr << e.what() << std::endl;
+        log::error("{}", e.what());
         return EXIT_FAILURE;
     }
 
