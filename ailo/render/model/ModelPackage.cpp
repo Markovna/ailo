@@ -1,5 +1,6 @@
 #include "ModelPackage.h"
 
+#include <cmath>
 #include <cstring>
 #include <limits>
 
@@ -241,6 +242,15 @@ std::string ModelPackage::validate() const {
                 return what + " sync markers are not in increasing time order";
             }
         }
+        for (size_t j = 0; j < clip.rootMotion.size(); j++) {
+            const float time = clip.rootMotion[j].time;
+            if (!std::isfinite(time) || (j > 0 && time < clip.rootMotion[j - 1].time)) {
+                return what + " root motion keys are not in time order";
+            }
+        }
+        if (!(clip.rootMotionSpeed >= 0.0f)) {
+            return what + " has a root motion speed of " + std::to_string(clip.rootMotionSpeed);
+        }
     }
 
     for (size_t i = 0; i < textures.size(); i++) {
@@ -338,6 +348,13 @@ std::vector<uint8_t> ModelPackage::serialize() const {
             w.string(marker.name);
             w.f32(marker.time);
         }
+        w.u32(uint32_t(clip.rootMotion.size()));
+        for (const auto& key : clip.rootMotion) {
+            w.f32(key.time);
+            writeVec3(w, key.position);
+            writeQuat(w, key.rotation);
+        }
+        w.f32(clip.rootMotionSpeed);
         w.endChunk();
     }
 
@@ -467,6 +484,14 @@ std::optional<ModelPackage> ModelPackage::deserialize(std::span<const uint8_t> d
                     marker.time = r.f32();
                     return marker;
                 });
+                readArray(c, clip.rootMotion, [](Reader& r) {
+                    RootMotionKey key;
+                    key.time = r.f32();
+                    key.position = readVec3(r);
+                    key.rotation = readQuat(r);
+                    return key;
+                });
+                clip.rootMotionSpeed = c.f32();
                 break;
             }
 

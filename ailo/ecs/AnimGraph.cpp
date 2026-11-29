@@ -238,6 +238,7 @@ void AnimGraph::MachineBuilder::build(AnimGraph& graph, NodeIndex self,
             .exitTime = desc.exitTime,
             .fadeDuration = desc.fadeDuration,
             .synchronized = desc.synchronized,
+            .rootMotion = desc.rootMotion,
             .condition = std::move(condition),
         });
     }
@@ -357,6 +358,7 @@ float AnimGraphRunner::getFloat(const std::string& name) const {
 void AnimGraphRunner::update(float dt) {
     for (auto& node : m_tree) {
         node.updated = false;
+        node.rootMotion = {};
     }
 
     updateNode(AnimGraph::kRoot, dt, nullptr);
@@ -503,11 +505,15 @@ void AnimGraphRunner::updateClip(Node& node, const Clip& clip, float dt) {
     node.duration = asset ? asset->duration : 0.0f;
     if (node.duration <= 0.0f) return;
 
+    const RootMotion& motion = asset->rootMotion;
+    const float from = node.percent * node.duration;
     float percent = node.percent + dt * clip.rate / node.duration;
     if (clip.looping) {
+        node.rootMotion = motion.delta(from, percent * node.duration, node.duration);
         percent -= std::floor(percent);
     } else {
         percent = std::clamp(percent, 0.0f, 1.0f);
+        node.rootMotion = motion.delta(from, percent * node.duration);
     }
     node.percent = percent;
 }
@@ -523,10 +529,18 @@ void AnimGraphRunner::updateClipSynchronized(Node& node, const Clip& clip, const
     const bool wrapped = end < start;
     const bool finished = clip.rate >= 0.0f && node.percent >= 1.0f;
 
+    // From where the range starts rather than where the clip was: a clip brought into step doesn't move the root.
     if (clip.looping) {
         node.percent = end;
+        if (asset) {
+            const float to = wrapped ? end + 1.0f : end;
+            node.rootMotion = asset->rootMotion.delta(start * node.duration, to * node.duration, node.duration);
+        }
     } else {
         node.percent = wrapped || finished ? 1.0f : end;
+        if (asset && !finished) {
+            node.rootMotion = asset->rootMotion.delta(start * node.duration, node.percent * node.duration);
+        }
     }
 }
 
@@ -564,6 +578,7 @@ void AnimGraphRunner::updateMachine(NodeIndex index, float dt, const SyncTimeRan
             .toNode = to,
             .duration = transition.fadeDuration,
             .synchronized = transition.synchronized,
+            .rootMotion = transition.rootMotion,
         };
         fade.sync.blend(source, syncState(to), 0.0f, sourceTime);
 
@@ -593,6 +608,25 @@ void AnimGraphRunner::updateMachine(NodeIndex index, float dt, const SyncTimeRan
         node.duration = stack.front().sync.duration;
         node.percent = stack.front().sync.percent;
     }
+    node.rootMotion = machineRootMotion(sm);
+}
+
+RootMotionDelta AnimGraphRunner::machineRootMotion(const StateMachine& sm) const {
+    const auto& stack = sm.m_transitionStack;
+    if (stack.empty()) {
+        return m_tree[sm.currentNode.value].rootMotion;
+    }
+
+    RootMotionDelta result = m_tree[stack.back().fromNode.value].rootMotion;
+    for (auto it = stack.rbegin(); it != stack.rend(); ++it) {
+        const RootMotionDelta& target = m_tree[it->toNode.value].rootMotion;
+        switch (it->rootMotion) {
+            case RootMotionBlend::Blend: result = blend(result, target, it->alpha()); break;
+            case RootMotionBlend::IgnoreSource: result = target; break;
+            case RootMotionBlend::IgnoreTarget: break;
+        }
+    }
+    return result;
 }
 
 void AnimGraphRunner::updateFade(StateMachine& sm, size_t index, float dt, const SyncTimeRange* range) {
@@ -648,6 +682,7 @@ void AnimGraphRunner::updateBlendSpace(NodeIndex index, float dt, const SyncTime
 
     node.duration = blendSpace.sync.duration;
     node.percent = blendSpace.sync.percent;
+    node.rootMotion = blend(m_tree[lo.value].rootMotion, m_tree[hi.value].rootMotion, segment.weight);
 }
 
 SyncTimeRange AnimGraphRunner::SyncedBlend::advance(float dt, const SyncTimeRange* range) const {

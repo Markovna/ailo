@@ -15,11 +15,13 @@ add_executable(ailo_tests
         anim_graph_tests.cpp
         sync_track_tests.cpp
         foot_marker_tests.cpp
+        root_motion_extraction_tests.cpp
         move_only_function_tests.cpp
         render_import_tests.cpp
         input_tests.cpp
-        # modelc's foot marker detection works on package types, so it's tested here.
+        # modelc's foot marker detection and root motion extraction work on package types, so they're tested here.
         ${CMAKE_SOURCE_DIR}/tools/modelc/src/FootMarkers.cpp
+        ${CMAKE_SOURCE_DIR}/tools/modelc/src/RootMotionExtraction.cpp
 )
 # ailo_texture and ailo_model are private to ailo, so their include dirs come from linking them here.
 target_link_libraries(ailo_tests PRIVATE ailo ailo_texture ailo_model stb_image ailo_testing)

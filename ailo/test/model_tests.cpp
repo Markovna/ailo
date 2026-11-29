@@ -84,6 +84,8 @@ ModelPackage makePackage() {
     channel.rotations = { { 0.5f, glm::quat(0.5f, 0.1f, 0.2f, 0.3f) } };
     channel.scales = { { 0.0f, { 1, 1, 1 } } };
     clip.syncMarkers = { { "LeftFoot", 0.25f }, { "RightFoot", 1.25f } };
+    clip.rootMotion = { { 0.0f }, { 2.0f, { 0, 0, 3 }, glm::quat(0.0f, 0.0f, 1.0f, 0.0f) } };
+    clip.rootMotionSpeed = 1.5f;
 
     pkg.textures.push_back(makeTexture());
     return pkg;
@@ -152,6 +154,11 @@ void testRoundTrip() {
     REQUIRE_EQ(clip.syncMarkers.size(), 2);
     CHECK(clip.syncMarkers[0].name == "LeftFoot" && clip.syncMarkers[0].time == 0.25f);
     CHECK(clip.syncMarkers[1].name == "RightFoot" && clip.syncMarkers[1].time == 1.25f);
+    REQUIRE_EQ(clip.rootMotion.size(), 2);
+    CHECK_EQ(clip.rootMotion[0].rotation, glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+    CHECK(clip.rootMotion[1].time == 2.0f && clip.rootMotion[1].position == glm::vec3(0, 0, 3));
+    CHECK_EQ(clip.rootMotion[1].rotation, glm::quat(0.0f, 0.0f, 1.0f, 0.0f));
+    CHECK_EQ(clip.rootMotionSpeed, 1.5f);
 
     REQUIRE_EQ(out->textures.size(), 1);
     CHECK(out->textures[0].data == pkg.textures[0].data && out->textures[0].generateMipmaps);
@@ -290,6 +297,16 @@ void testValidate() {
             pkg.clips[0].syncMarkers.push_back({ "Step", float(i) * 0.05f });
         }
         CHECK(contains(pkg.validate(), "sync markers, the limit is"));
+    }
+    {
+        auto pkg = makePackage();
+        pkg.clips[0].rootMotion[0].time = 3.0f;
+        CHECK(contains(pkg.validate(), "root motion keys are not in time order"));
+    }
+    {
+        auto pkg = makePackage();
+        pkg.clips[0].rootMotionSpeed = -1.0f;
+        CHECK(contains(pkg.validate(), "root motion speed"));
     }
     {
         auto pkg = makePackage();

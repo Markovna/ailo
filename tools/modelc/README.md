@@ -38,6 +38,7 @@ Strict JSON (quoted keys and strings); `//` and `/* */` comments are allowed. Un
 | `animations` | object | Optional. Clip name -> file whose animations are added to the model's clips, relative like `source` (see [Animations](#animations)). |
 | `optimize`  | bool   | Optional, default `true`. Optimizes the meshes with meshoptimizer (see [Geometry](#geometry)); `false` keeps assimp's vertex and triangle order. |
 | `footMarkers` | object | Optional. Generates sync markers where the feet come down (see [Foot markers](#foot-markers)). |
+| `rootMotion` | object | Optional. Takes the motion of a bone out of the clips into their root motion (see [Root motion](#root-motion)). |
 
 ## Materials
 
@@ -123,6 +124,34 @@ whole clip, or never, adds no markers, so an idle clip keeps the default track. 
 sample, the marker whose name sorts first is kept. A clip can have at most `SyncTrack::kMaxEvents` markers. If an ankle bobs above the
 threshold while the foot is planted (a heel-to-toe roll), the foot gets two markers per step: raise `groundThreshold`.
 `--dump` lists each clip's markers, which is how to check the settings.
+
+## Root motion
+
+`rootMotion` moves the character with its clips: the part of a bone's motion it selects is taken out of the bone's
+channel and stored as the clip's root motion, which the animation graph turns into a delta each update
+(`AnimGraphRunner::rootMotion()`, `ailo/animation/RootMotion.h`) for the game to move the character with.
+
+```
+"rootMotion": { "bone": "root", "translation": "horizontal", "rotation": "yaw" }
+```
+
+| Property      | Type   | Meaning |
+|---------------|--------|---------|
+| `bone`        | string | Required. The bone that carries the motion, usually the skeleton's root bone. A bone the skeleton doesn't have is an error. |
+| `translation` | string | Optional, default `"horizontal"`. `"horizontal"` takes the movement across the plane `up` is the normal of and leaves the bone's height in the pose, `"full"` takes all of it, `"none"` none. |
+| `rotation`    | string | Optional, default `"yaw"`. `"yaw"` takes the turn about `up` and leaves the rest in the pose, `"full"` takes all of it, `"none"` none. Not both `translation` and `rotation` can be `"none"`. |
+| `up`          | array  | Optional, default `[0, 1, 0]`. The up axis in the model's space, after assimp's import. |
+| `clips`       | array  | Optional. The clips to take it from, by name. All clips if left out. Naming a clip the model doesn't have is an error. A listed clip whose bone doesn't move is a warning. |
+
+The bone is sampled in the model's space at every key of its position and rotation channels, with its ancestors at
+rest. The root motion is where it is at each of those times relative to where it is at the start of the clip, with only
+the selected parts, so it starts at the model's origin unturned: the character is where the model is when the clip
+starts. The bone's channel is rewritten at the same times to what is left: its transform seen from the moved root, so
+the pose looks the same once the character is moved by the root motion. Its scale keys are kept. A clip that has no
+channel for the bone, or whose bone doesn't move in the selected parts, gets no root motion and keeps its channel.
+Each clip also stores the distance its root motion travels per second (`RootMotion::averageSpeed`), in model units.
+Foot markers are found before the root motion is taken out, so their `speedThreshold` sees planted feet stand still.
+`--dump` prints each clip's root motion: its speed, where it ends and how far it turns.
 
 ## Geometry
 

@@ -226,6 +226,12 @@ void ModelLoader::load(const std::string& key, std::span<const uint8_t> bytes, L
             markers[i] = { .id = syncEventId(src.syncMarkers[i].name), .start = src.syncMarkers[i].time / src.duration };
         }
         clip->syncTrack = SyncTrack(std::span(markers).first(src.syncMarkers.size()));
+
+        clip->rootMotion.keys.reserve(src.rootMotion.size());
+        for (const auto& k : src.rootMotion) {
+            clip->rootMotion.keys.push_back({ .time = k.time, .position = k.position, .rotation = k.rotation });
+        }
+        clip->rootMotion.averageSpeed = src.rootMotionSpeed;
         clips.push_back(std::move(clip));
     }
 

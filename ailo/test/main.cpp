@@ -14,6 +14,7 @@ void runExprVMTests();
 void runAnimGraphTests();
 void runSyncTrackTests();
 void runFootMarkerTests();
+void runRootMotionExtractionTests();
 void runRenderImportTests();
 void runMoveOnlyFunctionTests();
 void runInputTests();
@@ -33,6 +34,7 @@ int main() {
     runAnimGraphTests();
     runSyncTrackTests();
     runFootMarkerTests();
+    runRootMotionExtractionTests();
     runRenderImportTests();
     runMoveOnlyFunctionTests();
     runInputTests();

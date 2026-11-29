@@ -16,7 +16,7 @@
 namespace ailo::model {
 
 // Bump whenever the binary layout or the meaning of any field changes; packages with another version are rejected.
-static constexpr uint32_t kModelPackageVersion = 4;
+static constexpr uint32_t kModelPackageVersion = 5;
 
 static constexpr uint32_t kMaxSkinBones = 256;
 
@@ -124,12 +124,21 @@ struct SyncMarker {
     float time = 0.0f;                  // seconds, in [0, duration)
 };
 
+// The character's root in the model's space, relative to where it is at the clip's start (animation/RootMotion.h).
+struct RootMotionKey {
+    float time = 0.0f;                  // seconds
+    glm::vec3 position { 0.0f };
+    glm::quat rotation { 1.0f, 0.0f, 0.0f, 0.0f };
+};
+
 struct Clip {
     std::string name;
     float ticksPerSecond = 25.0f;
     float duration = 0.0f;              // seconds
     std::vector<Channel> channels;
     std::vector<SyncMarker> syncMarkers; // by time, at most SyncTrack::kMaxEvents; none gives one event over the clip
+    std::vector<RootMotionKey> rootMotion; // by time; empty if the clip doesn't move the root
+    float rootMotionSpeed = 0.0f;       // the distance the root travels over the clip, per second, in model units
 };
 
 struct ModelPackage {

@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "animation/RootMotion.h"
 #include "animation/SyncTrack.h"
 
 
@@ -74,6 +75,7 @@ struct AnimationClip {
     std::vector<BoneChannel> channels;
     std::unordered_map<std::string, uint32_t> nameToIndex;
     SyncTrack syncTrack;
+    RootMotion rootMotion;
 };
 
 } // namespace ailo

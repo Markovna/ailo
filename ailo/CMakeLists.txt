@@ -141,6 +141,8 @@ add_library(ailo STATIC
     ecs/AnimGraph.cpp
     ecs/AnimGraph.h
     animation/ExprVM.h
+    animation/RootMotion.cpp
+    animation/RootMotion.h
     animation/SyncTrack.cpp
     animation/SyncTrack.h
     ecs/PoseOps.h

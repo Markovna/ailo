@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "FootMarkers.h"
+#include "RootMotionExtraction.h"
 
 namespace modelc {
 
@@ -25,6 +26,7 @@ struct ModelDefinition {
     std::map<std::string, std::filesystem::path> animations; // clip name -> file whose animations are added, relative like `source`
     bool optimize = true;                           // reorder meshes for the vertex cache, overdraw and vertex fetch
     std::optional<FootMarkerSettings> footMarkers;  // sync markers generated where the feet come down
+    std::optional<RootMotionSettings> rootMotion;   // extracted from a bone's channel into the clips' root motion
 };
 
 ModelDefinition parseModelDefinition(std::string_view source);

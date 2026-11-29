@@ -1,4 +1,5 @@
 #include "ecs/AnimGraph.h"
+#include "ecs/AnimatorComponent.h"
 #include "render/Skeleton.h"
 #include "Testing.h"
 
@@ -40,6 +41,12 @@ struct Fixture {
     void setDuration(size_t clip, float duration) {
         clips[clip]->duration = duration;
         clips[clip]->channels[0].positionKeys = { { 0.0f, glm::vec3(0.0f) }, { duration, glm::vec3(duration, 0, 0) } };
+    }
+
+    // Moves the root along z at speed units per second of the clip's time.
+    void setRootSpeed(size_t clip, float speed) {
+        const float duration = clips[clip]->duration;
+        clips[clip]->rootMotion.keys = { { .time = 0.0f }, { .time = duration, .position = { 0, 0, speed * duration } } };
     }
 
     AnimGraphRunner run(const AnimGraph::Builder& builder) {
@@ -677,6 +684,170 @@ void testNestedBlendSpaceSynchronized() {
     CHECK_NEAR(fixture.pose(runner, 2), 0.25f * 0.2f * 4.0f, kEps);
 }
 
+glm::quat yaw(float degrees) {
+    return glm::angleAxis(glm::radians(degrees), glm::vec3(0.0f, 1.0f, 0.0f));
+}
+
+void checkDelta(const RootMotionDelta& delta, glm::vec3 translation, glm::quat rotation = yaw(0.0f)) {
+    CHECK_NEAR(delta.translation.x, translation.x, 1e-4f);
+    CHECK_NEAR(delta.translation.y, translation.y, 1e-4f);
+    CHECK_NEAR(delta.translation.z, translation.z, 1e-4f);
+    CHECK_NEAR(std::abs(glm::dot(delta.rotation, rotation)), 1.0f, 1e-4f);
+}
+
+// A clip that walks 1 along z while turning 90 degrees: the second half is seen from where the root faces halfway.
+void testRootMotionDelta() {
+    RootMotion motion;
+    checkDelta(motion.delta(0.0f, 1.0f), glm::vec3(0.0f));
+
+    motion.keys = { { .time = 0.0f }, { .time = 1.0f, .position = { 0, 0, 1 }, .rotation = yaw(90.0f) } };
+    checkDelta(motion.delta(0.25f, 0.75f), glm::inverse(yaw(22.5f)) * glm::vec3(0, 0, 0.5f), yaw(45.0f));
+    checkDelta(motion.delta(0.5f, 1.0f), glm::inverse(yaw(45.0f)) * glm::vec3(0, 0, 0.5f), yaw(45.0f));
+    checkDelta(motion.delta(1.0f, 0.0f), yaw(-90.0f) * glm::vec3(0, 0, -1), yaw(-90.0f));
+
+    const RootMotionDelta joined = motion.delta(0.0f, 0.3f).then(motion.delta(0.3f, 1.0f));
+    checkDelta(joined, { 0, 0, 1 }, yaw(90.0f));
+
+    // Clamped outside the keys.
+    checkDelta(motion.delta(-1.0f, 2.0f), { 0, 0, 1 }, yaw(90.0f));
+}
+
+void testRootMotionLoops() {
+    RootMotion motion;
+    motion.keys = { { .time = 0.0f }, { .time = 1.0f, .position = { 0, 0, 2 } } };
+    checkDelta(motion.delta(0.75f, 1.25f, 1.0f), { 0, 0, 1 });
+    checkDelta(motion.delta(0.5f, 3.5f, 1.0f), { 0, 0, 6 });
+    checkDelta(motion.delta(0.25f, -0.25f, 1.0f), { 0, 0, -1 });
+    checkDelta(motion.delta(0.5f, -2.5f, 1.0f), { 0, 0, -6 });
+    checkDelta(motion.delta(0.5f, 1.0f, 1.0f), { 0, 0, 1 });
+    checkDelta(motion.delta(0.0f, 1.0f, 0.0f), glm::vec3(0.0f));
+
+    // Each loop starts where and facing as the one before ended.
+    motion.keys = { { .time = 0.0f }, { .time = 1.0f, .position = { 0, 0, 1 }, .rotation = yaw(90.0f) } };
+    checkDelta(motion.delta(0.0f, 2.0f, 1.0f), { 1, 0, 1 }, yaw(180.0f));
+}
+
+void testClipRootMotion() {
+    Fixture fixture { "a" };
+    fixture.setDuration(0, 2.0f);
+    fixture.setRootSpeed(0, 2.0f);
+
+    AnimGraphRunner looping = fixture.run(oneState());
+    checkDelta(looping.rootMotion(), glm::vec3(0.0f));
+    looping.update(0.25f);
+    checkDelta(looping.rootMotion(), { 0, 0, 0.5f });
+    looping.update(1.5f);
+    looping.update(0.5f);
+    checkDelta(looping.rootMotion(), { 0, 0, 1.0f });
+    looping.update(4.5f);
+    checkDelta(looping.rootMotion(), { 0, 0, 9.0f });
+
+    AnimGraphRunner once = fixture.run(oneState(false));
+    once.update(1.5f);
+    once.update(1.5f);
+    checkDelta(once.rootMotion(), { 0, 0, 1.0f });
+    once.update(1.0f);
+    checkDelta(once.rootMotion(), glm::vec3(0.0f));
+
+    AnimGraphRunner reversed = fixture.run(oneState(true, -1.0f));
+    reversed.update(0.5f);
+    checkDelta(reversed.rootMotion(), { 0, 0, -1.0f });
+}
+
+// a moves at 1 and b at 3, so halfway the character moves at 2.
+void testBlendSpaceRootMotion() {
+    Fixture fixture { "a", "b" };
+    fixture.setRootSpeed(0, 1.0f);
+    fixture.setRootSpeed(1, 3.0f);
+    AnimGraphRunner runner = fixture.run(blendSpaceGraph(0.5f, abBlendSpace()));
+
+    runner.update(0.2f);
+    checkDelta(runner.rootMotion(), { 0, 0, 0.4f });
+
+    // Synchronized, the samples wrap with the blend.
+    runner.update(0.6f);
+    runner.update(0.4f);
+    checkDelta(runner.rootMotion(), { 0, 0, 0.8f });
+}
+
+AnimGraph::Builder rootMotionFade(RootMotionBlend mode) {
+    return std::move(AnimGraph::Builder {}.parameter("go").root(
+        twoStates({ .condition = "go", .fadeDuration = 1.0f, .rootMotion = mode })));
+}
+
+// 0.1 into a fade from a, which moves at 1, into b, which moves at 3.
+void testFadeRootMotion() {
+    const auto fade = [](RootMotionBlend mode) {
+        Fixture fixture { "a", "b" };
+        fixture.setRootSpeed(0, 1.0f);
+        fixture.setRootSpeed(1, 3.0f);
+        AnimGraphRunner runner = fixture.run(rootMotionFade(mode));
+        runner.update(0.4f);
+        runner.setFloat("go", 1.0f);
+        runner.update(0.1f);
+        return runner.rootMotion();
+    };
+    checkDelta(fade(RootMotionBlend::Blend), { 0, 0, 0.9f * 0.1f + 0.1f * 0.3f });
+    checkDelta(fade(RootMotionBlend::IgnoreSource), { 0, 0, 0.3f });
+    checkDelta(fade(RootMotionBlend::IgnoreTarget), { 0, 0, 0.1f });
+}
+
+// A fade from a into b interrupted by one into c: b weighs 0.2 over a, and c 0.1 over both.
+void testInterruptedFadeRootMotion() {
+    Fixture fixture { "a", "b", "c" };
+    fixture.setRootSpeed(0, 1.0f);
+    fixture.setRootSpeed(1, 2.0f);
+    fixture.setRootSpeed(2, 4.0f);
+    MachineBuilder machine;
+    machine.state("a").state("b").state("c")
+        .transition(0, 1, { .condition = "x == 1", .fadeDuration = 1.0f })
+        .transition(1, 2, { .condition = "x == 2", .fadeDuration = 1.0f });
+    AnimGraphRunner runner = fixture.run(AnimGraph::Builder {}.parameter("x").root(std::move(machine)));
+
+    runner.update(0.3f);
+    runner.setFloat("x", 1.0f);
+    runner.update(0.1f);
+    runner.setFloat("x", 2.0f);
+    runner.update(0.1f);
+    const float speed = 0.9f * (0.8f * 1.0f + 0.2f * 2.0f) + 0.1f * 4.0f;
+    checkDelta(runner.rootMotion(), { 0, 0, 0.1f * speed });
+}
+
+// A step forward with a quarter turn, seen from a frame that is itself turned a quarter and scaled by 2.
+void testRootMotionInFrame() {
+    const RootMotionDelta delta { .translation = { 0, 0, 1 }, .rotation = yaw(90.0f) };
+    const RootMotionDelta world = delta.in(yaw(90.0f), glm::vec3(2.0f));
+    checkDelta(world, { 2, 0, 0 }, yaw(90.0f));
+
+    // A tilt about the frame's x is a tilt about the parent's -z once the frame is turned.
+    const RootMotionDelta tilt { .rotation = glm::angleAxis(glm::radians(30.0f), glm::vec3(1, 0, 0)) };
+    checkDelta(tilt.in(yaw(90.0f), glm::vec3(1.0f)), glm::vec3(0.0f),
+               glm::angleAxis(glm::radians(30.0f), glm::vec3(0, 0, -1)));
+}
+
+// The animator adds up its updates' root motion, each from where the one before left the root, until it is taken.
+void testAnimatorAccumulatesRootMotion() {
+    Fixture fixture { "a" };
+    fixture.clips[0]->rootMotion.keys = { { .time = 0.0f },
+                                          { .time = 1.0f, .position = { 0, 0, 1 }, .rotation = yaw(90.0f) } };
+    AnimatorComponent animator { .clips = fixture.clips };
+    animator.setGraph(fixture.graphStorage.emplace(noname_t {}, oneState().build()));
+
+    animator.update(0.25f);
+    animator.update(0.25f);
+    animator.update(0.5f);
+    const AccumulatedRootMotion motion = animator.resetRootMotion();
+    CHECK_NEAR(motion.time, 1.0f, kEps);
+    checkDelta(motion.delta, { 0, 0, 1 }, yaw(90.0f));
+
+    const AccumulatedRootMotion empty = animator.resetRootMotion();
+    CHECK_EQ(empty.time, 0.0f);
+    checkDelta(empty.delta, glm::vec3(0.0f));
+
+    animator.update(0.5f);
+    CHECK_NEAR(animator.resetRootMotion().time, 0.5f, kEps);
+}
+
 }
 
 void runAnimGraphTests() {
@@ -708,4 +879,12 @@ void runAnimGraphTests() {
     ailo::test::run("anim_graph/testSynchronizedFadeIntoBlendSpace", testSynchronizedFadeIntoBlendSpace);
     ailo::test::run("anim_graph/testBlendSpaceMachineSampleRejoins", testBlendSpaceMachineSampleRejoins);
     ailo::test::run("anim_graph/testNestedBlendSpaceSynchronized", testNestedBlendSpaceSynchronized);
+    ailo::test::run("anim_graph/testRootMotionDelta", testRootMotionDelta);
+    ailo::test::run("anim_graph/testRootMotionLoops", testRootMotionLoops);
+    ailo::test::run("anim_graph/testClipRootMotion", testClipRootMotion);
+    ailo::test::run("anim_graph/testBlendSpaceRootMotion", testBlendSpaceRootMotion);
+    ailo::test::run("anim_graph/testFadeRootMotion", testFadeRootMotion);
+    ailo::test::run("anim_graph/testInterruptedFadeRootMotion", testInterruptedFadeRootMotion);
+    ailo::test::run("anim_graph/testRootMotionInFrame", testRootMotionInFrame);
+    ailo::test::run("anim_graph/testAnimatorAccumulatesRootMotion", testAnimatorAccumulatesRootMotion);
 }

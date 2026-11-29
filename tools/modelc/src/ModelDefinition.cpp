@@ -31,6 +31,74 @@ float getNumber(const json::Value& v, const std::string& what, float min, bool i
     return value;
 }
 
+glm::vec3 getUp(const json::Value& v, const std::string& what) {
+    expect(v, v.isArray() && v.asArray().size() == 3, "an array of 3 numbers", what);
+    glm::vec3 up;
+    for (int i = 0; i < 3; i++) {
+        const auto& c = v.asArray()[i];
+        expect(c, c.isNumber(), "a number", "a " + what + " component");
+        up[i] = float(c.asNumber());
+    }
+    if (glm::length(up) == 0.0f) fail(v.line, what + " is zero");
+    return glm::normalize(up);
+}
+
+std::vector<std::string> getClips(const json::Value& v, const std::string& what) {
+    expect(v, v.isArray(), "an array", what);
+    std::vector<std::string> clips;
+    for (const auto& clip : v.asArray()) {
+        clips.push_back(getNonEmptyString(clip, "a " + what + " entry"));
+    }
+    return clips;
+}
+
+template<typename E, size_t N>
+E getChoice(const json::Value& v, const std::string& what, const std::pair<const char*, E> (&choices)[N]) {
+    const std::string& value = getNonEmptyString(v, what);
+    std::string expected;
+    for (const auto& [name, choice] : choices) {
+        if (value == name) return choice;
+        expected += std::string(expected.empty() ? "" : ", ") + name;
+    }
+    fail(v.line, what + " must be one of " + expected + ", got \"" + value + "\"");
+}
+
+RootMotionSettings parseRootMotion(const json::Value& root) {
+    expect(root, root.isObject(), "an object", "rootMotion");
+    RootMotionSettings settings;
+    bool hasBone = false;
+
+    static constexpr std::pair<const char*, RootTranslation> kTranslations[] = {
+        { "horizontal", RootTranslation::Horizontal }, { "full", RootTranslation::Full }, { "none", RootTranslation::None },
+    };
+    static constexpr std::pair<const char*, RootRotation> kRotations[] = {
+        { "yaw", RootRotation::Yaw }, { "full", RootRotation::Full }, { "none", RootRotation::None },
+    };
+
+    for (const auto& [key, v] : root.asObject()) {
+        if (key == "bone") {
+            settings.bone = getNonEmptyString(v, "rootMotion.bone");
+            hasBone = true;
+        } else if (key == "clips") {
+            settings.clips = getClips(v, "rootMotion.clips");
+        } else if (key == "translation") {
+            settings.translation = getChoice(v, "rootMotion.translation", kTranslations);
+        } else if (key == "rotation") {
+            settings.rotation = getChoice(v, "rootMotion.rotation", kRotations);
+        } else if (key == "up") {
+            settings.up = getUp(v, "rootMotion.up");
+        } else {
+            fail(v.line, "unknown rootMotion property \"" + key + "\" (expected bone, clips, translation, rotation, up)");
+        }
+    }
+
+    if (!hasBone) fail(root.line, "rootMotion is missing \"bone\"");
+    if (settings.translation == RootTranslation::None && settings.rotation == RootRotation::None) {
+        fail(root.line, "rootMotion extracts neither translation nor rotation");
+    }
+    return settings;
+}
+
 FootMarkerSettings parseFootMarkers(const json::Value& root) {
     expect(root, root.isObject(), "an object", "footMarkers");
     FootMarkerSettings settings;
@@ -46,10 +114,7 @@ FootMarkerSettings parseFootMarkers(const json::Value& root) {
             if (settings.feet.empty()) fail(v.line, "footMarkers.feet is empty");
             hasFeet = true;
         } else if (key == "clips") {
-            expect(v, v.isArray(), "an array", "footMarkers.clips");
-            for (const auto& clip : v.asArray()) {
-                settings.clips.push_back(getNonEmptyString(clip, "a footMarkers clip"));
-            }
+            settings.clips = getClips(v, "footMarkers.clips");
         } else if (key == "groundThreshold") {
             settings.groundThreshold = getNumber(v, "footMarkers.groundThreshold", 0.0f, true);
             hasThreshold = true;
@@ -58,15 +123,7 @@ FootMarkerSettings parseFootMarkers(const json::Value& root) {
         } else if (key == "sampleRate") {
             settings.sampleRate = getNumber(v, "footMarkers.sampleRate", 0.0f, false);
         } else if (key == "up") {
-            expect(v, v.isArray() && v.asArray().size() == 3, "an array of 3 numbers", "footMarkers.up");
-            glm::vec3 up;
-            for (int i = 0; i < 3; i++) {
-                const auto& c = v.asArray()[i];
-                expect(c, c.isNumber(), "a number", "a footMarkers.up component");
-                up[i] = float(c.asNumber());
-            }
-            if (glm::length(up) == 0.0f) fail(v.line, "footMarkers.up is zero");
-            settings.up = glm::normalize(up);
+            settings.up = getUp(v, "footMarkers.up");
         } else {
             fail(v.line, "unknown footMarkers property \"" + key +
                          "\" (expected feet, clips, groundThreshold, speedThreshold, sampleRate, up)");
@@ -133,8 +190,10 @@ ModelDefinition parseModelDefinition(std::string_view source) {
             def.optimize = v.asBool();
         } else if (key == "footMarkers") {
             def.footMarkers = parseFootMarkers(v);
+        } else if (key == "rootMotion") {
+            def.rootMotion = parseRootMotion(v);
         } else {
-            fail(v.line, "unknown model property \"" + key + "\" (expected source, material, materials, nodeMaterials, textures, animations, optimize, footMarkers)");
+            fail(v.line, "unknown model property \"" + key + "\" (expected source, material, materials, nodeMaterials, textures, animations, optimize, footMarkers, rootMotion)");
         }
     }
 

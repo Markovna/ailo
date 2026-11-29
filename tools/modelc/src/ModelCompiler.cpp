@@ -132,7 +132,9 @@ public:
         }
         buildClips();
         buildExternalClips();
+        // Foot markers first: their speed test needs a planted foot to stand still, as it does with root motion kept.
         buildFootMarkers();
+        buildRootMotion();
         buildInstances(m_scene->mRootNode, glm::mat4(1.0f), "");
         checkNodeMaterials();
     }
@@ -462,15 +464,7 @@ private:
         if (!m_def.footMarkers) return;
         const FootMarkerSettings& settings = *m_def.footMarkers;
         if (m_pkg.skeleton.empty()) throw CompileError("footMarkers: the source has no skinned mesh");
-
-        for (const std::string& name : settings.clips) {
-            if (std::ranges::none_of(m_pkg.clips, [&](const Clip& clip) { return clip.name == name; })) {
-                std::string available;
-                for (const Clip& clip : m_pkg.clips) available += (available.empty() ? "" : ", ") + clip.name;
-                throw CompileError("footMarkers: no clip named \"" + name + "\" (the clips are: " +
-                                   (available.empty() ? "none" : available) + ")");
-            }
-        }
+        checkClipNames("footMarkers", settings.clips);
 
         for (Clip& clip : m_pkg.clips) {
             if (!settings.clips.empty() && std::ranges::find(settings.clips, clip.name) == settings.clips.end()) continue;
@@ -481,6 +475,36 @@ private:
             }
             if (clip.syncMarkers.empty() && !settings.clips.empty()) {
                 m_out.warnings.push_back("footMarkers: no foot comes down in clip \"" + clip.name + "\"");
+            }
+        }
+    }
+
+    void buildRootMotion() {
+        if (!m_def.rootMotion) return;
+        const RootMotionSettings& settings = *m_def.rootMotion;
+        if (m_pkg.skeleton.empty()) throw CompileError("rootMotion: the source has no skinned mesh");
+        if (!m_nodeIndices.contains(settings.bone)) {
+            throw CompileError("rootMotion: bone \"" + settings.bone + "\" is not in the skeleton");
+        }
+        checkClipNames("rootMotion", settings.clips);
+
+        for (Clip& clip : m_pkg.clips) {
+            if (!settings.clips.empty() && std::ranges::find(settings.clips, clip.name) == settings.clips.end()) continue;
+            extractRootMotion(m_pkg.skeleton, clip, settings);
+            if (clip.rootMotion.empty() && !settings.clips.empty()) {
+                m_out.warnings.push_back("rootMotion: \"" + settings.bone + "\" doesn't move in clip \"" + clip.name +
+                                         "\"");
+            }
+        }
+    }
+
+    void checkClipNames(const std::string& what, const std::vector<std::string>& names) const {
+        for (const std::string& name : names) {
+            if (std::ranges::none_of(m_pkg.clips, [&](const Clip& clip) { return clip.name == name; })) {
+                std::string available;
+                for (const Clip& clip : m_pkg.clips) available += (available.empty() ? "" : ", ") + clip.name;
+                throw CompileError(what + ": no clip named \"" + name + "\" (the clips are: " +
+                                   (available.empty() ? "none" : available) + ")");
             }
         }
     }

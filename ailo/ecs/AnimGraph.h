@@ -44,6 +44,12 @@ struct AnimState {
     uint16_t transitionCount = 0;
 };
 
+enum class RootMotionBlend : uint8_t {
+    Blend,
+    IgnoreSource,
+    IgnoreTarget,
+};
+
 struct AnimTransition {
     uint16_t to           = 0;            // state of the same machine
     uint16_t trigger      = kAnimNone;
@@ -51,6 +57,7 @@ struct AnimTransition {
     float    exitTime     = 0.0f;
     float    fadeDuration = 0.0f;
     bool     synchronized = false;
+    RootMotionBlend rootMotion = RootMotionBlend::Blend;
     std::optional<expr::Bytecode> condition;
 };
 
@@ -60,6 +67,7 @@ struct AnimTransitionDesc {
     float fadeDuration = 0.0f;
     float exitTime = 0.0f;
     bool synchronized = false;
+    RootMotionBlend rootMotion = RootMotionBlend::Blend;
 };
 
 // State and transition indices are local to their machine.
@@ -280,6 +288,7 @@ private:
         float time = 0.0f;
         float duration = 0.0f;
         bool synchronized = false;
+        RootMotionBlend rootMotion = RootMotionBlend::Blend;
         SyncedBlend sync;
 
         float alpha() const { return duration <= 0.0f ? 1.0f : std::min(time / duration, 1.0f); }
@@ -306,6 +315,7 @@ private:
         float duration = 0.0f;          // seconds per loop
         float percent = 0.0f;
         bool updated = false;           // this frame
+        RootMotionDelta rootMotion;     // this frame's
     };
 
 public:
@@ -325,6 +335,8 @@ public:
     // The state index the machine is in, or is fading into.
     uint16_t currentState(NodeIndex machine = AnimGraph::kRoot) const;
 
+    const RootMotionDelta& rootMotion() const { return m_tree[AnimGraph::kRoot.value].rootMotion; }
+
 private:
     void startNode(NodeIndex index, const SyncTime* start = nullptr);
 
@@ -338,6 +350,7 @@ private:
     // Updates the fade at index on the machine's stack, and the fades below it.
     void updateFade(StateMachine& sm, size_t index, float dt, const SyncTimeRange* range);
     void updateBlendSpace(NodeIndex index, float dt, const SyncTimeRange* range);
+    RootMotionDelta machineRootMotion(const StateMachine& sm) const;
     void evaluateNode(NodeIndex index, const Skeleton& skeleton, PosePool& posePool, std::vector<NodeTransform>& out);
 
     AssetPtr<AnimGraph> m_definition;

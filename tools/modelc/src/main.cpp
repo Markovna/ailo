@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <iostream>
 #include <string>
@@ -108,6 +110,13 @@ int dump(const fs::path& path) {
     std::cout << "clips: " << pkg->clips.size() << "\n";
     for (const auto& clip : pkg->clips) {
         std::cout << "  \"" << clip.name << "\": " << clip.duration << " s, " << clip.channels.size() << " channels\n";
+        if (!clip.rootMotion.empty()) {
+            const auto& end = clip.rootMotion.back();
+            std::cout << "    root motion: " << clip.rootMotion.size() << " keys, " << clip.rootMotionSpeed
+                      << " units/s, ends at (" << end.position.x << ", " << end.position.y << ", " << end.position.z
+                      << ") turned " << glm::degrees(2.0f * std::acos(std::min(1.0f, std::abs(end.rotation.w))))
+                      << " degrees\n";
+        }
         for (const auto& marker : clip.syncMarkers) {
             std::cout << "    " << marker.name << " at " << marker.time << " s ("
                       << 100.0f * marker.time / clip.duration << "%)\n";
