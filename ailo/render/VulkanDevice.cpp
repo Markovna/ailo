@@ -3,6 +3,7 @@
 
 #include "utils/Log.h"
 #include "vulkan/platform/VulkanPlatform.h"
+#include "vulkan/platform/VulkanPlatformUtils.h"
 
 VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
@@ -170,12 +171,17 @@ void VulkanDevice::createInstance() {
     vk::InstanceCreateInfo createInfo{};
     createInfo.pApplicationInfo = &appInfo;
 
-    auto extensions = vk_platform::instanceExtensions(vk::enumerateInstanceExtensionProperties());
+    const auto availableExtensions = vk::enumerateInstanceExtensionProperties();
+    auto extensions = vk_platform::instanceExtensions(availableExtensions);
 
     // TODO: this makes app crash in RenderDoc
-    // createInfo.flags = vk::InstanceCreateFlagBits::eEnumeratePortabilityKHR;
-    // extensions.emplace_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
-    extensions.emplace_back(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
+    if (vk_platform::hasExtension(availableExtensions, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)) {
+        createInfo.flags = vk::InstanceCreateFlagBits::eEnumeratePortabilityKHR;
+        extensions.emplace_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
+    }
+    if (vk_platform::hasExtension(availableExtensions, VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME)) {
+        extensions.emplace_back(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
+    }
 
     std::vector<const char*> enabledLayers;
 
