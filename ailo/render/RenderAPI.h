@@ -49,6 +49,11 @@ public:
     // RenderTarget. For offscreen rendering such as OpenXR. Not allowed inside a frame.
     Unique<gpu::SwapChain> createHeadlessSwapChain();
 
+    // Set once per swapchain and kept until replaced; an empty function clears it. Runs inside endFrame(), right after
+    // this swapchain's frame was submitted to the graphics queue and before present.
+    // Runs on the thread that calls RenderAPI, and must not call into RenderAPI.
+    void setFrameScheduledCallback(const SwapChainHandle& swapChain, FrameCallback callback);
+
     // Buffer management
     Unique<gpu::VertexBufferLayout> createVertexBufferLayout(const VertexInputDescription& description);
 

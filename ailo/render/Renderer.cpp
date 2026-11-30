@@ -116,6 +116,21 @@ void Renderer::render(const SwapChainHandle& swapChain, Scene& scene, Query<Rend
   endFrame();
 }
 
+void Renderer::render(const SwapChainHandle& swapChain, const RenderTargetHandle& target, Scene& scene,
+                      Query<Renderable> renderables, const ViewInfo& camera) {
+  if (!beginFrame(swapChain)) {
+    return;
+  }
+
+  prepare(scene, renderables, camera);
+  updateHdrTarget(camera.extent);
+  shadowPass();
+  colorPass();
+  tonemapPass(target);
+
+  endFrame();
+}
+
 void Renderer::addOverlayPass(OverlayPass pass) {
   m_overlayPasses.push_back(std::move(pass));
 }
@@ -222,15 +237,27 @@ void Renderer::colorPass() {
   backend->endRenderPass();
 }
 
-void Renderer::tonemapPass() {
-  RenderAPI* backend = m_renderAPI;
-
-  m_tonemapMaterial->commit(*backend);
-
-  // Every pixel is written, so the swapchain image isn't cleared.
+namespace {
+// Every pixel is written, so the target isn't cleared.
+RenderPassDescription tonemapPassDescription() {
   RenderPassDescription renderPass {};
   renderPass.color[0] = { .load = vk::AttachmentLoadOp::eDontCare, .store = vk::AttachmentStoreOp::eStore };
-  backend->beginRenderPass(renderPass);
+  return renderPass;
+}
+}
+
+void Renderer::tonemapPass() {
+  RenderAPI* backend = m_renderAPI;
+  m_tonemapMaterial->commit(*backend);
+  backend->beginRenderPass(tonemapPassDescription());
+  drawPostProcess(*m_tonemapMaterial);
+  backend->endRenderPass();
+}
+
+void Renderer::tonemapPass(const RenderTargetHandle& target) {
+  RenderAPI* backend = m_renderAPI;
+  m_tonemapMaterial->commit(*backend);
+  backend->beginRenderPass(target, tonemapPassDescription());
   drawPostProcess(*m_tonemapMaterial);
   backend->endRenderPass();
 }

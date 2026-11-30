@@ -214,6 +214,8 @@ public:
   ~Renderer();
 
   void render(const SwapChainHandle& swapChain, Scene& scene, Query<Renderable> renderables, const ViewInfo& camera);
+  void render(const SwapChainHandle& swapChain, const RenderTargetHandle& target, Scene& scene,
+              Query<Renderable> renderables, const ViewInfo& camera);
 
   // Passes recorded after the scene passes, in registration order (e.g. UI). Each pass begins its own render pass.
   void addOverlayPass(OverlayPass pass);
@@ -224,6 +226,7 @@ public:
   void shadowPass();
   void colorPass();
   void tonemapPass();
+  void tonemapPass(const RenderTargetHandle& target);
   void endFrame();
 
   TextureHandle getShadowMapTexture() const { return m_shadowMapTexture; }

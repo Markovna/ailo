@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cassert>
+#include <functional>
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
@@ -14,6 +15,8 @@
 namespace ailo {
 
 struct NativeWindow;
+
+using FrameCallback = std::function<void()>;
 
 namespace gpu {
 
@@ -30,6 +33,9 @@ public:
     vk::Result acquireNextImage(CommandBuffer& commandBuffer, uint64_t timeout);
     void submit(CommandBuffer& commandBuffer, vk::Queue queue);
     vk::Result present(vk::Queue queue);
+
+    void setFrameScheduledCallback(FrameCallback callback) { m_frameScheduled = std::move(callback); }
+    const FrameCallback& getFrameScheduledCallback() const { return m_frameScheduled; }
 
     const Shared<RenderTarget>& getCurrentRenderTarget() const {
         assert(!isHeadless() && "Headless swapchain has no target: pass an explicit RenderTarget");
@@ -60,6 +66,7 @@ private:
     std::vector<Shared<RenderTarget>> m_renderTargets;
     uint32_t m_currentImageIndex = 0;
     std::vector<vk::Semaphore> m_renderFinishedSemaphores;
+    FrameCallback m_frameScheduled;
 };
 
 }

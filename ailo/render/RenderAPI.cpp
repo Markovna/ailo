@@ -102,6 +102,11 @@ void RenderAPI::endFrame() {
     m_gpuTimer.endFrame(*commands);
 
     m_currentSwapChain->submit(commands, m_device.graphicsQueue());
+
+    if (const auto& scheduled = m_currentSwapChain->getFrameScheduledCallback()) {
+        scheduled();
+    }
+
     auto result = m_currentSwapChain->present(m_device.graphicsQueue());
 
     if (result != vk::Result::eSuccess && result != vk::Result::eSuboptimalKHR &&
@@ -112,6 +117,10 @@ void RenderAPI::endFrame() {
     m_currentSwapChain.reset();
     m_commands.next();
     collectGarbage();
+}
+
+void RenderAPI::setFrameScheduledCallback(const SwapChainHandle& swapChain, FrameCallback callback) {
+    m_swapChains.share(swapChain)->setFrameScheduledCallback(std::move(callback));
 }
 
 void RenderAPI::waitIdle() {
