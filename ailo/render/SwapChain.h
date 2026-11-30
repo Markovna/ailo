@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cassert>
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
@@ -20,12 +21,20 @@ class SwapChain : public Resource {
 public:
     SwapChain(VulkanDevice& device, FrameBufferCache& framebufferCache, const NativeWindow& window,
               ResourceContainer<Texture>& textures, ResourceContainer<RenderTarget>& renderTargets);
+    SwapChain(VulkanDevice& device, FrameBufferCache& framebufferCache,
+              ResourceContainer<Texture>& textures, ResourceContainer<RenderTarget>& renderTargets);
     ~SwapChain();
 
-    vk::Result acquireNextImage(vk::Semaphore semaphore, uint64_t timeout);
-    vk::Result present(CommandBuffer& commandBuffer, vk::Queue queue);
+    bool isHeadless() const { return !m_surface; }
 
-    const Shared<RenderTarget>& getCurrentRenderTarget() const { return m_renderTargets[m_currentImageIndex]; }
+    vk::Result acquireNextImage(CommandBuffer& commandBuffer, uint64_t timeout);
+    void submit(CommandBuffer& commandBuffer, vk::Queue queue);
+    vk::Result present(vk::Queue queue);
+
+    const Shared<RenderTarget>& getCurrentRenderTarget() const {
+        assert(!isHeadless() && "Headless swapchain has no target: pass an explicit RenderTarget");
+        return m_renderTargets[m_currentImageIndex];
+    }
 
 private:
     vk::SurfaceFormatKHR getSurfaceFormat() const;

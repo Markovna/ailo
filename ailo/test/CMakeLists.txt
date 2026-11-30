@@ -18,6 +18,7 @@ add_executable(ailo_tests
         root_motion_extraction_tests.cpp
         move_only_function_tests.cpp
         render_import_tests.cpp
+        render_frame_tests.cpp
         input_tests.cpp
         # modelc's foot marker detection and root motion extraction work on package types, so they're tested here.
         ${CMAKE_SOURCE_DIR}/tools/modelc/src/FootMarkers.cpp

@@ -79,9 +79,8 @@ bool RenderAPI::beginFrame(const SwapChainHandle& handle) {
     assert(!m_currentSwapChain && "The previous frame wasn't ended");
     auto swapChain = m_swapChains.share(handle);
 
-    vk::UniqueSemaphore acquireSemaphore = m_device->createSemaphoreUnique(vk::SemaphoreCreateInfo{});
-
-    auto result = swapChain->acquireNextImage(acquireSemaphore.get(), UINT64_MAX);
+    auto& commands = m_commands.get();
+    auto result = swapChain->acquireNextImage(commands, UINT64_MAX);
 
     if (result == vk::Result::eErrorOutOfDateKHR || result == vk::Result::eErrorSurfaceLostKHR) {
         return false;
@@ -92,19 +91,18 @@ bool RenderAPI::beginFrame(const SwapChainHandle& handle) {
     }
 
     m_currentSwapChain = std::move(swapChain);
-
-    auto& commands = m_commands.get();
-    commands.setSubmitSignal(std::move(acquireSemaphore));
     m_gpuTimer.beginFrame(*commands);
     return true;
 }
 
 void RenderAPI::endFrame() {
+    assert(m_currentSwapChain && "Not inside a frame");
+
     auto& commands = m_commands.get();
     m_gpuTimer.endFrame(*commands);
 
-    assert(m_currentSwapChain && "Not inside a frame");
-    auto result = m_currentSwapChain->present(commands, m_device.graphicsQueue());
+    m_currentSwapChain->submit(commands, m_device.graphicsQueue());
+    auto result = m_currentSwapChain->present(m_device.graphicsQueue());
 
     if (result != vk::Result::eSuccess && result != vk::Result::eSuboptimalKHR &&
         result != vk::Result::eErrorOutOfDateKHR && result != vk::Result::eErrorSurfaceLostKHR) {
@@ -688,6 +686,11 @@ void RenderAPI::endGpuTimer() {
 Unique<gpu::SwapChain> RenderAPI::createSwapChain(const NativeWindow& window) {
     assert(!m_currentSwapChain && "Not allowed inside a frame");
     return m_swapChains.make(m_device, m_framebufferCache, window, m_textures, m_renderTargets);
+}
+
+Unique<gpu::SwapChain> RenderAPI::createHeadlessSwapChain() {
+    assert(!m_currentSwapChain && "Not allowed inside a frame");
+    return m_swapChains.make(m_device, m_framebufferCache, m_textures, m_renderTargets);
 }
 
 vk::DescriptorPool RenderAPI::createDescriptorPoolS(vk::Device device) {

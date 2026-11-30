@@ -23,6 +23,11 @@ SwapChain::SwapChain(VulkanDevice& device, FrameBufferCache& framebufferCache, c
     recreate();
 }
 
+SwapChain::SwapChain(VulkanDevice& device, FrameBufferCache& framebufferCache,
+                     ResourceContainer<Texture>& textures, ResourceContainer<RenderTarget>& renderTargets)
+    : m_device(device), m_framebufferCache(framebufferCache), m_textures(textures), m_renderTargetContainer(renderTargets) {
+}
+
 SwapChain::~SwapChain() {
     destroySwapchain();
 }
@@ -119,15 +124,23 @@ void SwapChain::create(const vk::SurfaceCapabilitiesKHR& capabilities, vk::Exten
     }
 }
 
-vk::Result SwapChain::acquireNextImage(vk::Semaphore semaphore, uint64_t timeout) {
+vk::Result SwapChain::acquireNextImage(CommandBuffer& commandBuffer, uint64_t timeout) {
+    if (isHeadless()) {
+        return vk::Result::eSuccess;
+    }
+
     if (needsRecreate() && !recreate()) {
         return vk::Result::eErrorOutOfDateKHR;
     }
 
+    vk::UniqueSemaphore acquireSemaphore = m_device->createSemaphoreUnique(vk::SemaphoreCreateInfo{});
+
     uint32_t imageIndex = 0;
-    const auto result = m_device->acquireNextImageKHR(m_swapchain, timeout, semaphore, nullptr, &imageIndex);
+    const auto result = m_device->acquireNextImageKHR(m_swapchain, timeout, acquireSemaphore.get(), nullptr, &imageIndex);
     if (result == vk::Result::eSuccess || result == vk::Result::eSuboptimalKHR) {
         m_currentImageIndex = imageIndex;
+        // The frame's submit waits for the image to be released by the presentation engine.
+        commandBuffer.setSubmitSignal(std::move(acquireSemaphore));
     }
 
     if (result == vk::Result::eErrorOutOfDateKHR || result == vk::Result::eErrorSurfaceLostKHR) {
@@ -137,11 +150,22 @@ vk::Result SwapChain::acquireNextImage(vk::Semaphore semaphore, uint64_t timeout
     return result;
 }
 
-vk::Result SwapChain::present(CommandBuffer& commandBuffer, vk::Queue queue) {
+void SwapChain::submit(CommandBuffer& commandBuffer, vk::Queue queue) {
+    if (isHeadless()) {
+        commandBuffer.submit(queue);
+        return;
+    }
+
     auto& texture = m_renderTargets[m_currentImageIndex]->colors[0];
     texture->transitionLayout(commandBuffer.buffer(), vk::ImageLayout::ePresentSrcKHR);
 
     commandBuffer.submit(queue, m_renderFinishedSemaphores[m_currentImageIndex]);
+}
+
+vk::Result SwapChain::present(vk::Queue queue) {
+    if (isHeadless()) {
+        return vk::Result::eSuccess;
+    }
 
     vk::PresentInfoKHR presentInfo{};
     presentInfo.waitSemaphoreCount = 1;

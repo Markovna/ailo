@@ -33,8 +33,7 @@ public:
 
     vk::CommandBuffer& buffer() { return m_commandBuffer; }
 
-    // Signals signalSemaphore and the pool's timeline semaphore with this buffer's serial.
-    void submit(vk::Queue& queue, vk::Semaphore& signalSemaphore);
+    void submit(vk::Queue& queue, vk::Semaphore signalSemaphore = {});
 
     void addWait(vk::Semaphore waitSemaphore, vk::PipelineStageFlags waitStageMask) {
         m_waitSemaphores.push_back(waitSemaphore);

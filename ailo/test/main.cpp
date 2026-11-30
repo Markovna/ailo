@@ -16,6 +16,7 @@ void runSyncTrackTests();
 void runFootMarkerTests();
 void runRootMotionExtractionTests();
 void runRenderImportTests();
+void runRenderFrameTests();
 void runMoveOnlyFunctionTests();
 void runInputTests();
 
@@ -36,6 +37,7 @@ int main() {
     runFootMarkerTests();
     runRootMotionExtractionTests();
     runRenderImportTests();
+    runRenderFrameTests();
     runMoveOnlyFunctionTests();
     runInputTests();
 

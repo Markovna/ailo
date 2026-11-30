@@ -45,6 +45,9 @@ public:
     // The native window must outlive the swapchain, whose destruction is deferred: before the window goes away, release
     // the swapchain and call waitIdle(). Not allowed inside a frame.
     Unique<gpu::SwapChain> createSwapChain(const NativeWindow& window);
+    // A swapchain with no window: its frames acquire and present nothing, and render passes must name an explicit
+    // RenderTarget. For offscreen rendering such as OpenXR. Not allowed inside a frame.
+    Unique<gpu::SwapChain> createHeadlessSwapChain();
 
     // Buffer management
     Unique<gpu::VertexBufferLayout> createVertexBufferLayout(const VertexInputDescription& description);

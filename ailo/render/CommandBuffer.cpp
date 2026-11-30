@@ -5,14 +5,16 @@
 
 namespace ailo {
 
-void CommandBuffer::submit(vk::Queue& queue, vk::Semaphore& signalSemaphore) {
+void CommandBuffer::submit(vk::Queue& queue, vk::Semaphore signalSemaphore) {
     m_commandBuffer.end();
 
-    std::array signalSemaphores{ signalSemaphore, m_timeline };
-    std::array<uint64_t, 2> signalValues{ 0, m_serial };
+    // The timeline comes first so a null binary semaphore can be left out by shortening the count.
+    std::array signalSemaphores{ m_timeline, signalSemaphore };
+    std::array<uint64_t, 2> signalValues{ m_serial, 0 };
+    const uint32_t signalCount = signalSemaphore ? 2 : 1;
 
     vk::TimelineSemaphoreSubmitInfo timelineInfo{};
-    timelineInfo.signalSemaphoreValueCount = signalValues.size();
+    timelineInfo.signalSemaphoreValueCount = signalCount;
     timelineInfo.pSignalSemaphoreValues = signalValues.data();
 
     vk::SubmitInfo submitInfo{};
@@ -22,7 +24,7 @@ void CommandBuffer::submit(vk::Queue& queue, vk::Semaphore& signalSemaphore) {
     submitInfo.pWaitDstStageMask = m_waitStages.data();
     submitInfo.commandBufferCount = 1;
     submitInfo.pCommandBuffers = &m_commandBuffer;
-    submitInfo.signalSemaphoreCount = signalSemaphores.size();
+    submitInfo.signalSemaphoreCount = signalCount;
     submitInfo.pSignalSemaphores = signalSemaphores.data();
 
     queue.submit(submitInfo);
