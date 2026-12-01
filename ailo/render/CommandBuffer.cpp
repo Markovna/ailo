@@ -84,6 +84,8 @@ void CommandsPool::waitForSerial(uint64_t serial) const {
 }
 
 void CommandsPool::gc() {
+    if (!m_timeline) { return; }
+
     const uint64_t completed = completedSerial();
     for (auto& cb : m_commandBuffers) {
         if (cb.serial() <= completed) {
