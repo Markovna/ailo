@@ -129,6 +129,8 @@ void RenderAPI::waitIdle() {
 }
 
 void RenderAPI::collectGarbage() {
+    m_commands.gc();
+
     m_swapChains.collect();
 
     m_deletionQueue.collect();

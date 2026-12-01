@@ -38,7 +38,7 @@ CommandsPool::CommandsPool(vk::Device device, vk::CommandPool commandPool) :
     semaphoreInfo.pNext = &timelineInfo;
     m_timeline = device.createSemaphore(semaphoreInfo);
 
-    const uint32_t numCommandBuffers = 10;
+    const uint32_t numCommandBuffers = 3;
     vk::CommandBufferAllocateInfo allocInfo{};
     allocInfo.commandPool = commandPool;
     allocInfo.level = vk::CommandBufferLevel::ePrimary;
@@ -83,6 +83,15 @@ void CommandsPool::waitForSerial(uint64_t serial) const {
     (void)m_device.waitSemaphores(waitInfo, UINT64_MAX);
 }
 
+void CommandsPool::gc() {
+    const uint64_t completed = completedSerial();
+    for (auto& cb : m_commandBuffers) {
+        if (cb.serial() <= completed) {
+            cb.releaseAcquired();
+        }
+    }
+}
+
 void CommandsPool::destroy() {
     for (auto& cb : m_commandBuffers) {
         cb.reset();
@@ -100,7 +109,7 @@ void CommandBuffer::reset() {
     m_submitted = false;
 
     m_submitSemaphore.reset();
-    m_acquired.clear();
+    releaseAcquired();
 }
 
 }

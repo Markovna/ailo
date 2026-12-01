@@ -50,6 +50,8 @@ public:
 
     void acquire(Shared<Resource> resource) { m_acquired.push_back(std::move(resource)); }
 
+    void releaseAcquired() { m_acquired.clear(); }
+
     uint64_t serial() const { return m_serial; }
     bool isSubmitted() const { return m_submitted; }
 
@@ -72,6 +74,8 @@ public:
 
     void next();
     void destroy();
+
+    void gc();
 
     uint64_t currentSerial() const { return m_recording ? m_nextSerial : m_nextSerial - 1; }
 
