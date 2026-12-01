@@ -23,13 +23,15 @@ public:
     void updateBuffer(uint32_t binding, Shared<Buffer> buffer, uint64_t offset = 0, uint64_t size = kWholeSize);
     void updateTexture(uint32_t binding, Shared<Texture> texture, vk::Sampler sampler);
 
-    [[nodiscard]] vk::DescriptorSet reallocate();
+    void copyFrom(const DescriptorSet& src);
+    void swap(DescriptorSet& other) noexcept;
 
     uint64_t getLastUsedSerial() const { return m_lastUsedSerial; }
     void setLastUsedSerial(uint64_t serial) { m_lastUsedSerial = serial; }
 
     vk::DescriptorSet getHandle() const { return m_descriptorSet; }
     DescriptorSetLayoutHandle getLayoutHandle() const { return m_layout.getHandle(); }
+    const Shared<DescriptorSetLayout>& getLayout() const { return m_layout; }
 
     bool isBufferBinding(uint32_t binding) const { return m_bufferBindings[binding]; }
 

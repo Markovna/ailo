@@ -401,7 +401,7 @@ void RenderAPI::updateDescriptorSetBuffer(const DescriptorSetHandle& descriptorS
 
     auto& descriptorSet = m_descriptorSets.get(descriptorSetHandle);
     if (descriptorSet.getLastUsedSerial() > m_commands.completedSerial()) {
-        freeDescriptorSet(descriptorSet.reallocate());
+        detachInFlight(descriptorSet);
     }
     descriptorSet.updateBuffer(binding, m_buffers.share(bufferHandle), offset, size);
 }
@@ -413,7 +413,7 @@ void RenderAPI::updateDescriptorSetTexture(const DescriptorSetHandle& descriptor
 
     auto& descriptorSet = m_descriptorSets.get(descriptorSetHandle);
     if (descriptorSet.getLastUsedSerial() > m_commands.completedSerial()) {
-        freeDescriptorSet(descriptorSet.reallocate());
+        detachInFlight(descriptorSet);
     }
     descriptorSet.updateTexture(binding, m_textures.share(textureHandle), m_samplerCache.getOrCreate(samplerParams));
 }
@@ -745,10 +745,12 @@ StagePool::Allocation RenderAPI::stage(CommandBuffer& commands, const void* data
     return allocation;
 }
 
-void RenderAPI::freeDescriptorSet(vk::DescriptorSet descriptorSet) {
-    m_deletionQueue.defer([device = *m_device, pool = m_descriptorPool, descriptorSet] {
-        (void) device.freeDescriptorSets(pool, 1, &descriptorSet);
-    });
+void RenderAPI::detachInFlight(DescriptorSet& descriptorSet) {
+    Shared<DescriptorSet> detached = m_descriptorSets.make(*m_device, m_descriptorPool, descriptorSet.getLayout());
+    detached->copyFrom(descriptorSet);
+    descriptorSet.swap(*detached);
+
+    m_commands.get().acquire(std::move(detached));
 }
 
 void getReadBarrierAccessAndStage(BufferBinding bufferBinding, VkAccessFlags& access, VkPipelineStageFlags& stage) {

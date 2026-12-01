@@ -121,7 +121,7 @@ private:
 
     void collectGarbage();
 
-    void freeDescriptorSet(vk::DescriptorSet);
+    void detachInFlight(DescriptorSet& descriptorSet);
     void allocateBuffer(Buffer& buffer, vk::BufferUsageFlags usageFlags, uint64_t numBytes);
     StagePool::Allocation stage(CommandBuffer& commands, const void* data, uint64_t size, vk::DeviceSize alignment = 16);
     void loadFromCpu(CommandBuffer& commands, const Buffer& bufferHandle, const void* data, uint64_t byteOffset, uint64_t numBytes);

@@ -51,19 +51,19 @@ void DescriptorSet::updateTexture(uint32_t binding, Shared<Texture> texture, vk:
     write(descriptorWrite, false, std::move(texture));
 }
 
-vk::DescriptorSet DescriptorSet::reallocate() {
-    vk::DescriptorSet newDescriptorSet = allocate();
+void DescriptorSet::copyFrom(const DescriptorSet& src) {
+    assert(m_layout.getHandle() == src.m_layout.getHandle());
 
     std::vector<vk::CopyDescriptorSet> copyDescriptors;
-    for (uint32_t i = 0; i < m_writtenBindings.size(); i++) {
-        if (!m_writtenBindings[i]) {
+    for (uint32_t i = 0; i < src.m_writtenBindings.size(); i++) {
+        if (!src.m_writtenBindings[i]) {
             continue;
         }
         vk::CopyDescriptorSet copyDescriptorSet {};
-        copyDescriptorSet.srcSet = m_descriptorSet;
+        copyDescriptorSet.srcSet = src.m_descriptorSet;
         copyDescriptorSet.srcBinding = i;
         copyDescriptorSet.srcArrayElement = 0;
-        copyDescriptorSet.dstSet = newDescriptorSet;
+        copyDescriptorSet.dstSet = m_descriptorSet;
         copyDescriptorSet.dstBinding = i;
         copyDescriptorSet.dstArrayElement = 0;
         copyDescriptorSet.descriptorCount = 1;
@@ -73,8 +73,21 @@ vk::DescriptorSet DescriptorSet::reallocate() {
 
     m_device.updateDescriptorSets(0, nullptr, static_cast<uint32_t>(copyDescriptors.size()), copyDescriptors.data());
 
-    m_lastUsedSerial = 0;
-    return std::exchange(m_descriptorSet, newDescriptorSet);
+    m_bufferBindings = src.m_bufferBindings;
+    m_writtenBindings = src.m_writtenBindings;
+    m_boundResources = src.m_boundResources;
+}
+
+void DescriptorSet::swap(DescriptorSet& other) noexcept {
+    using std::swap;
+    swap(m_device, other.m_device);
+    swap(m_pool, other.m_pool);
+    swap(m_layout, other.m_layout);
+    swap(m_descriptorSet, other.m_descriptorSet);
+    swap(m_bufferBindings, other.m_bufferBindings);
+    swap(m_writtenBindings, other.m_writtenBindings);
+    swap(m_lastUsedSerial, other.m_lastUsedSerial);
+    swap(m_boundResources, other.m_boundResources);
 }
 
 vk::DescriptorSet DescriptorSet::allocate() const {
