@@ -22,17 +22,13 @@ VulkanDevice::VulkanDevice() {
         int32_t graphicsQueueFamilyIndex = -1;
     };
 
-    auto findPhysicalDevice = [this](auto&& range) -> PhysicalDeviceSearchResult {
+    auto findPhysicalDevice = [](auto&& range) -> PhysicalDeviceSearchResult {
         for(auto& device : range) {
             auto deviceExtensionProperties = device.enumerateDeviceExtensionProperties();
             bool supportRequiredExtensions = std::ranges::all_of(requiredDeviceExtensions, [&](const auto& extension) {
                 return std::ranges::any_of(deviceExtensionProperties, [&](const auto& prop) { return prop.extensionName == extension; });
             });
             if (!supportRequiredExtensions) { continue; }
-
-            vk::PhysicalDeviceFeatures supportedFeatures;
-            device.getFeatures(&supportedFeatures);
-            if (!supportedFeatures.samplerAnisotropy) { continue; }
 
             vk::PhysicalDeviceVulkan12Features supportedFeatures12{};
             vk::PhysicalDeviceFeatures2 supportedFeatures2{};
@@ -96,7 +92,7 @@ VulkanDevice::VulkanDevice() {
 
     const auto supportedFeatures = m_physicalDevice.getFeatures();
     vk::PhysicalDeviceFeatures deviceFeatures{};
-    deviceFeatures.samplerAnisotropy = true;
+    deviceFeatures.samplerAnisotropy = supportedFeatures.samplerAnisotropy;
     deviceFeatures.textureCompressionBC = supportedFeatures.textureCompressionBC;
     deviceFeatures.textureCompressionASTC_LDR = supportedFeatures.textureCompressionASTC_LDR;
 
@@ -215,7 +211,6 @@ VKAPI_ATTR VkBool32 VKAPI_CALL VulkanDevice::debugCallback(
     const VkDebugUtilsMessengerCallbackDataEXT* pCallbackData,
     void* pUserData) {
 
-    std::ostream* out = nullptr;
     auto errorMask = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
     if((messageSeverity & errorMask) != 0) {
         LOG_ERROR("[Vulkan] {}", pCallbackData->pMessage);

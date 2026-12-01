@@ -91,6 +91,7 @@ struct SamplerParams {
   SamplerWrapMode wrapR = SamplerWrapMode::REPEAT;
   SamplerCompareMode compareMode = SamplerCompareMode::NONE;
   CompareOp compareFunc = CompareOp::Always;
+  uint8_t anisotropyLog2 = 0;
 
   bool operator==(const SamplerParams& other) const = default;
 };

@@ -23,6 +23,7 @@ class SamplerCache {
             utils::hash_combine(seed, params.wrapR);
             utils::hash_combine(seed, params.compareMode);
             utils::hash_combine(seed, params.compareFunc);
+            utils::hash_combine(seed, params.anisotropyLog2);
             return seed;
         }
     };
@@ -40,6 +41,7 @@ public:
 
 private:
     vk::Device m_device;
+    bool m_anisotropySupported;
     float m_maxAnisotropy;
     std::unordered_map<SamplerParams, vk::Sampler, SamplerParamsHash> m_cache;
 };

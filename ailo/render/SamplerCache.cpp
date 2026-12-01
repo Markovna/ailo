@@ -1,11 +1,15 @@
 #include "SamplerCache.h"
 
+#include <algorithm>
+
 #include "vulkan/VulkanUtils.h"
 
 namespace ailo {
 
 SamplerCache::SamplerCache(vk::Device device, vk::PhysicalDevice physicalDevice)
-    : m_device(device), m_maxAnisotropy(physicalDevice.getProperties().limits.maxSamplerAnisotropy) {}
+    : m_device(device),
+      m_anisotropySupported(physicalDevice.getFeatures().samplerAnisotropy),
+      m_maxAnisotropy(physicalDevice.getProperties().limits.maxSamplerAnisotropy) {}
 
 SamplerCache::~SamplerCache() {
     clear();
@@ -25,8 +29,9 @@ vk::Sampler SamplerCache::getOrCreate(const SamplerParams& params) {
     samplerInfo.addressModeW = vkutils::getWrapMode(params.wrapR);
     samplerInfo.compareEnable = params.compareMode == SamplerCompareMode::COMPARE_TO_TEXTURE;
     // Depth comparison samplers (shadow maps) have no mips and are sampled explicitly, anisotropy only costs.
-    samplerInfo.anisotropyEnable = !samplerInfo.compareEnable;
-    samplerInfo.maxAnisotropy = m_maxAnisotropy;
+    const float requestedAnisotropy = static_cast<float>(1u << params.anisotropyLog2);
+    samplerInfo.anisotropyEnable = m_anisotropySupported && !samplerInfo.compareEnable && requestedAnisotropy > 1.0f;
+    samplerInfo.maxAnisotropy = samplerInfo.anisotropyEnable ? std::min(requestedAnisotropy, m_maxAnisotropy) : 1.0f;
     samplerInfo.compareOp = vkutils::getCompareOperation(params.compareFunc);
     samplerInfo.borderColor = vk::BorderColor::eIntOpaqueBlack;
     samplerInfo.unnormalizedCoordinates = VK_FALSE;

@@ -33,6 +33,8 @@ template<glm::qualifier Q> struct UniformTraits<glm::mat<4, 4, float, Q>> { stat
 template<typename T>
 concept UniformValue = requires { UniformTraits<T>::type; };
 
+inline constexpr SamplerParams kMaterialDefaultTextureSampler { .anisotropyLog2 = 4 };
+
 // Parameter values of a Material: owns the MaterialParams uniform buffer and the set 2 descriptor set.
 // Sampler parameters start with the built-in texture named by their default.
 class MaterialInstance {
@@ -41,8 +43,8 @@ public:
 
     const Material& getMaterial() const { return *m_material; }
 
-    void setParameter(std::string_view name, AssetPtr<Texture> texture, const SamplerParams& sampler = {});
-    void setParameter(std::string_view name, Shared<gpu::Texture> texture, const SamplerParams& sampler = {});
+    void setParameter(std::string_view name, AssetPtr<Texture> texture, const SamplerParams& sampler = kMaterialDefaultTextureSampler);
+    void setParameter(std::string_view name, Shared<gpu::Texture> texture, const SamplerParams& sampler = kMaterialDefaultTextureSampler);
 
     template<UniformValue T>
     void setParameter(std::string_view name, const T& value) {
@@ -77,7 +79,7 @@ private:
     struct Sampler {
         uint32_t binding;
         std::variant<AssetPtr<Texture>, Shared<gpu::Texture>> texture;
-        SamplerParams params;
+        SamplerParams params = kMaterialDefaultTextureSampler;
         bool dirty = true;
     };
 

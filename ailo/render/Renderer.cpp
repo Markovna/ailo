@@ -506,7 +506,7 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
 
     if (skybox->cubemap->getHandle() != m_skyboxTexture) {
       m_skyboxTexture = skybox->cubemap->getHandle();
-      m_skyboxMaterial->setParameter("skybox", skybox->cubemap);
+      m_skyboxMaterial->setParameter("skybox", skybox->cubemap, SamplerParams {});
     }
     m_skyboxMaterial->commit(backend);
   }
