@@ -91,7 +91,7 @@ void RenderPlugin::build(App& app) {
     auto& window = app.resource<Window>();
     auto& server = app.resource<AssetServer>();
 
-    auto& api = app.insertResource<RenderAPI>();
+    auto& api = app.insertResource<RenderAPI>(sharedContext ? &*sharedContext : nullptr);
     auto& swapChain = app.insertResource<WindowSwapChain>();
 
     window.onSurfaceLost([&api, &swapChain] {

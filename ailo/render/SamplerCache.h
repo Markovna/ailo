@@ -29,7 +29,7 @@ class SamplerCache {
     };
 
 public:
-    SamplerCache(vk::Device device, vk::PhysicalDevice physicalDevice);
+    SamplerCache(vk::Device device, vk::PhysicalDevice physicalDevice, bool anisotropyEnabled);
     ~SamplerCache();
 
     SamplerCache(const SamplerCache&) = delete;
@@ -41,7 +41,7 @@ public:
 
 private:
     vk::Device m_device;
-    bool m_anisotropySupported;
+    bool m_anisotropyEnabled;
     float m_maxAnisotropy;
     std::unordered_map<SamplerParams, vk::Sampler, SamplerParamsHash> m_cache;
 };

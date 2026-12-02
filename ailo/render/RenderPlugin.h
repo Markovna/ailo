@@ -1,6 +1,9 @@
 #pragma once
 
+#include <optional>
+
 #include "Renderer.h"
+#include "VulkanDevice.h"
 
 namespace ailo {
 
@@ -19,12 +22,14 @@ struct WindowSwapChain {
 //           Renderer::render(scene) to the WindowSwapChain from the first entity with Camera + TransformComponent (identity view if none).
 // Teardown: the World clears the scene, then destroys resources in reverse insertion order: the Renderer and the
 //           DefaultAssets (dropping their asset references), the asset storages, the WindowSwapChain and finally ~RenderAPI, which waits
-//           for the GPU and destroys the device.
+//           for the GPU and destroys the device (a shared device is left to its creator, whose resources must
+//           therefore be inserted before this plugin is built).
 //           GPU objects are owned through Unique handles, whose destruction the RenderAPI defers until the GPU is done
 //           with them, so they can be released at any point, as long as it is before the RenderAPI is destroyed:
 //           own them through resources inserted after the RenderAPI (or release them in a Shutdown system).
 struct RenderPlugin {
     RendererSettings settings;
+    std::optional<VulkanSharedContext> sharedContext;
 
     void build(App& app);
 };

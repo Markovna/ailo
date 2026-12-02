@@ -6,9 +6,9 @@
 
 namespace ailo {
 
-SamplerCache::SamplerCache(vk::Device device, vk::PhysicalDevice physicalDevice)
+SamplerCache::SamplerCache(vk::Device device, vk::PhysicalDevice physicalDevice, bool anisotropyEnabled)
     : m_device(device),
-      m_anisotropySupported(physicalDevice.getFeatures().samplerAnisotropy),
+      m_anisotropyEnabled(anisotropyEnabled),
       m_maxAnisotropy(physicalDevice.getProperties().limits.maxSamplerAnisotropy) {}
 
 SamplerCache::~SamplerCache() {
@@ -30,7 +30,7 @@ vk::Sampler SamplerCache::getOrCreate(const SamplerParams& params) {
     samplerInfo.compareEnable = params.compareMode == SamplerCompareMode::COMPARE_TO_TEXTURE;
     // Depth comparison samplers (shadow maps) have no mips and are sampled explicitly, anisotropy only costs.
     const float requestedAnisotropy = static_cast<float>(1u << params.anisotropyLog2);
-    samplerInfo.anisotropyEnable = m_anisotropySupported && !samplerInfo.compareEnable && requestedAnisotropy > 1.0f;
+    samplerInfo.anisotropyEnable = m_anisotropyEnabled && !samplerInfo.compareEnable && requestedAnisotropy > 1.0f;
     samplerInfo.maxAnisotropy = samplerInfo.anisotropyEnable ? std::min(requestedAnisotropy, m_maxAnisotropy) : 1.0f;
     samplerInfo.compareOp = vkutils::getCompareOperation(params.compareFunc);
     samplerInfo.borderColor = vk::BorderColor::eIntOpaqueBlack;

@@ -5,11 +5,25 @@
 
 namespace ailo {
 
+struct VulkanSharedContext {
+    vk::Instance instance;
+    vk::PhysicalDevice physicalDevice;
+    vk::Device device;
+    vk::PhysicalDeviceFeatures enabledFeatures {};
+    uint32_t graphicsQueueFamilyIndex = UINT32_MAX;
+    uint32_t graphicsQueueIndex = UINT32_MAX;
+    bool debugUtilsEnabled = false;
+};
+
 class VulkanDevice {
 public:
-    VulkanDevice();
+    // Creates the instance and device, or adopts the shared ones when a context is given.
+    explicit VulkanDevice(const VulkanSharedContext* sharedContext = nullptr);
 
     ~VulkanDevice();
+
+    VulkanDevice(const VulkanDevice&) = delete;
+    VulkanDevice& operator=(const VulkanDevice&) = delete;
 
     vk::Device& device() { return m_device; }
     vk::PhysicalDevice& physicalDevice() { return m_physicalDevice; }
@@ -26,8 +40,12 @@ public:
 
     auto getMSAASamples() const { return m_msaaSamples; }
 
+    const vk::PhysicalDeviceFeatures& enabledFeatures() const { return m_enabledFeatures; }
+
 private:
     void createInstance();
+    void createDevice();
+    void adopt(const VulkanSharedContext& context);
 
     static VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity,
                            VkDebugUtilsMessageTypeFlagsEXT messageType,
@@ -44,6 +62,9 @@ private:
     vk::Queue m_graphicsQueue;
     uint32_t m_graphicsQueueFamilyIndex;
     vk::DebugUtilsMessengerEXT m_debugMessenger;
+    vk::PhysicalDeviceFeatures m_enabledFeatures {};
+    bool m_debugUtilsEnabled = false;
+    bool m_ownsHandles = true;
 };
 
 }

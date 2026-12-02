@@ -1,5 +1,6 @@
 #include "VulkanDevice.h"
 #include <algorithm>
+#include <stdexcept>
 
 #include "utils/Log.h"
 #include "vulkan/platform/VulkanPlatform.h"
@@ -9,10 +10,49 @@ VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
 namespace ailo {
 
-VulkanDevice::VulkanDevice() {
-    createInstance();
-    setupDebugMessenger();
+VulkanDevice::VulkanDevice(const VulkanSharedContext* sharedContext) {
+    if (sharedContext) {
+        adopt(*sharedContext);
+        setupDebugMessenger();
+    } else {
+        createInstance();
+        setupDebugMessenger();
+        createDevice();
+    }
+    m_msaaSamples = getMaxUsableSampleCount();
+}
 
+void VulkanDevice::adopt(const VulkanSharedContext& context) {
+    if (!context.instance || !context.physicalDevice || !context.device) {
+        throw std::invalid_argument("VulkanSharedContext: the instance, physical device and device are required");
+    }
+
+    m_ownsHandles = false;
+    m_instance = context.instance;
+    m_physicalDevice = context.physicalDevice;
+    m_device = context.device;
+
+    VULKAN_HPP_DEFAULT_DISPATCHER.init();
+    VULKAN_HPP_DEFAULT_DISPATCHER.init(m_instance);
+
+    const auto queueFamilies = m_physicalDevice.getQueueFamilyProperties();
+    if (context.graphicsQueueFamilyIndex >= queueFamilies.size() ||
+        !(queueFamilies[context.graphicsQueueFamilyIndex].queueFlags & vk::QueueFlagBits::eGraphics)) {
+        throw std::invalid_argument("VulkanSharedContext: the queue family is not a graphics queue family of the physical device");
+    }
+    if (context.graphicsQueueIndex >= queueFamilies[context.graphicsQueueFamilyIndex].queueCount) {
+        throw std::invalid_argument("VulkanSharedContext: the queue index is out of the queue family's range");
+    }
+
+    m_enabledFeatures = context.enabledFeatures;
+    m_debugUtilsEnabled = context.debugUtilsEnabled;
+
+    VULKAN_HPP_DEFAULT_DISPATCHER.init(m_device);
+    m_graphicsQueueFamilyIndex = context.graphicsQueueFamilyIndex;
+    m_graphicsQueue = m_device.getQueue(m_graphicsQueueFamilyIndex, context.graphicsQueueIndex);
+}
+
+void VulkanDevice::createDevice() {
     static const std::vector<std::string_view> requiredDeviceExtensions = {
         VK_KHR_SWAPCHAIN_EXTENSION_NAME
     };
@@ -35,18 +75,6 @@ VulkanDevice::VulkanDevice() {
             supportedFeatures2.pNext = &supportedFeatures12;
             device.getFeatures2(&supportedFeatures2);
             if (!supportedFeatures12.timelineSemaphore) { continue; }
-
-            // Shadow maps are sampled through a comparison sampler written into a descriptor set.
-            const bool hasPortabilitySubset = std::ranges::any_of(deviceExtensionProperties, [](const auto& prop) {
-                return std::string_view(prop.extensionName) == VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME;
-            });
-            if (hasPortabilitySubset) {
-                vk::PhysicalDevicePortabilitySubsetFeaturesKHR portabilityFeatures{};
-                vk::PhysicalDeviceFeatures2 features2{};
-                features2.pNext = &portabilityFeatures;
-                device.getFeatures2(&features2);
-                if (!portabilityFeatures.mutableComparisonSamplers) { continue; }
-            }
 
             int32_t graphicsQueueFamilyIndex = -1;
             auto queueFamilyProperties = device.getQueueFamilyProperties();
@@ -82,7 +110,6 @@ VulkanDevice::VulkanDevice() {
 
     m_physicalDevice = physicalDeviceSearchResult.physicalDevice;
     m_graphicsQueueFamilyIndex = physicalDeviceSearchResult.graphicsQueueFamilyIndex;
-    m_msaaSamples = getMaxUsableSampleCount();
 
     constexpr float queuePriority = 1.0f;
     vk::DeviceQueueCreateInfo queueCreateInfo{};
@@ -125,19 +152,24 @@ VulkanDevice::VulkanDevice() {
     createInfo.ppEnabledExtensionNames = enabledExtensions.data();
 
     m_device = m_physicalDevice.createDevice(createInfo);
+    m_enabledFeatures = deviceFeatures;
     // Device-level pointers skip the loader's dispatch.
     VULKAN_HPP_DEFAULT_DISPATCHER.init(m_device);
     m_graphicsQueue = m_device.getQueue(m_graphicsQueueFamilyIndex, 0);
 }
 
 VulkanDevice::~VulkanDevice() {
-    m_device.destroy();
+    if (m_ownsHandles) {
+        m_device.destroy();
+    }
 
     if (m_debugMessenger) {
         m_instance.destroyDebugUtilsMessengerEXT(m_debugMessenger);
     }
 
-    m_instance.destroy();
+    if (m_ownsHandles) {
+        m_instance.destroy();
+    }
 }
 
 vk::SampleCountFlagBits VulkanDevice::getMaxUsableSampleCount() {
@@ -189,6 +221,7 @@ void VulkanDevice::createInstance() {
     if (std::ranges::any_of(layers, [&](const auto& layer) { return layer.layerName == validationLayer; })) {
         extensions.emplace_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
         enabledLayers.emplace_back(validationLayer.data());
+        m_debugUtilsEnabled = true;
     } else {
         LOG_WARNING("{} not found: validation is disabled. Install the Vulkan SDK or check VK_LAYER_PATH",
                     validationLayer);
@@ -240,6 +273,9 @@ vk::FormatProperties VulkanDevice::getFormatProperties(vk::Format format) const 
 
 void VulkanDevice::setupDebugMessenger() {
 #if AILO_VK_ENABLED(AILO_VK_ENABLE_VALIDATION_LAYERS)
+    if (!m_debugUtilsEnabled) {
+        return;
+    }
 
     VkDebugUtilsMessengerCreateInfoEXT createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;

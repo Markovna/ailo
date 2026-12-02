@@ -30,8 +30,8 @@ struct NativeWindow;
 
 class RenderAPI {
 public:
-    RenderAPI();
-    // Waits for the GPU and destroys every remaining GPU object, then the device.
+    explicit RenderAPI(const VulkanSharedContext* sharedContext = nullptr);
+    // Waits for the GPU and destroys every remaining GPU object, then the device unless it was shared.
     // Everything that calls into the RenderAPI (Renderer, GPU assets, ImGuiRenderer) must be gone by then.
     ~RenderAPI();
 

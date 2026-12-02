@@ -17,8 +17,9 @@ namespace ailo {
 
 // Initialization and shutdown
 
-RenderAPI::RenderAPI()
-    : m_commandPool(m_device->createCommandPool(vk::CommandPoolCreateInfo(vk::CommandPoolCreateFlagBits::eResetCommandBuffer, m_device.graphicsQueueFamilyIndex()))),
+RenderAPI::RenderAPI(const VulkanSharedContext* sharedContext)
+    : m_device(sharedContext),
+    m_commandPool(m_device->createCommandPool(vk::CommandPoolCreateInfo(vk::CommandPoolCreateFlagBits::eResetCommandBuffer, m_device.graphicsQueueFamilyIndex()))),
     m_commands(*m_device, m_commandPool),
     m_deletionQueue(m_commands),
     m_descriptorPool(createDescriptorPoolS(*m_device)),
@@ -28,7 +29,7 @@ RenderAPI::RenderAPI()
     m_framebufferCache(*m_device, m_deletionQueue),
     m_renderPassCache(*m_device, m_deletionQueue),
     m_pipelineCache(*m_device, m_graphicsPipelines),
-    m_samplerCache(*m_device, m_device.physicalDevice()) {
+    m_samplerCache(*m_device, m_device.physicalDevice(), m_device.enabledFeatures().samplerAnisotropy) {
 }
 
 RenderAPI::~RenderAPI() {
@@ -265,6 +266,12 @@ bool RenderAPI::supportsTextureFormat(TextureFormat format, TextureUsage usage) 
     if (has(TextureUsage::Storage)) required |= Feature::eStorageImage;
     if (has(TextureUsage::ColorAttachment)) required |= Feature::eColorAttachment;
     if (has(TextureUsage::DepthStencilAttachment)) required |= Feature::eDepthStencilAttachment;
+
+    if (isCompressed(format)) {
+        const auto& enabled = m_device.enabledFeatures();
+        const bool astc = format >= TextureFormat::ASTC_4x4 && format <= TextureFormat::ASTC_8x8_SRGB;
+        if (!(astc ? enabled.textureCompressionASTC_LDR : enabled.textureCompressionBC)) return false;
+    }
 
     const auto supported = m_device.getFormatProperties(vkutils::getFormat(format)).optimalTilingFeatures;
     return (supported & required) == required;
