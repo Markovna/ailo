@@ -1,5 +1,7 @@
 #include "Renderer.h"
 
+#include <algorithm>
+
 #include <ecs/Scene.h>
 
 #include "app/System.h"
@@ -56,6 +58,20 @@ static glm::vec2 getSpotLightScaleOffset(float inner, float outer) {
   return { scale, offset };
 }
 
+static FroxelLight getSpotFroxelLight(const SpotLight& light, const glm::vec3& position, const glm::vec3& direction) {
+  const float outer = std::clamp(std::abs(light.outerAngle), glm::radians(0.5f), glm::half_pi<float>());
+  const float cosOuter = glm::cos(outer);
+  return {
+    .sphere = boundingSphere(light, position, direction),
+    .position = position,
+    .direction = direction,
+    .invSin = 1.0f / glm::sin(outer),
+    .cosSquared = cosOuter * cosOuter,
+  };
+}
+
+static_assert(kLightUniformArraySize <= Froxelizer::kMaxLightCount, "froxel records hold uint8 light indices");
+
 Renderer::Renderer(RenderAPI* renderApi, AssetServer& server, AssetStorage<MaterialInstance>& materialInstances, const RendererSettings& settings)
   : m_settings(settings), m_shadowMapManager(), m_renderAPI(renderApi) {
   m_defaultIblSpecular = server.load<Texture>(textures::kBlackCube);
@@ -66,6 +82,8 @@ Renderer::Renderer(RenderAPI* renderApi, AssetServer& server, AssetStorage<Mater
   m_viewUniformBufferHandle = backend->createBuffer(BufferBinding::UNIFORM, sizeof(m_perViewUniformBufferData));
   m_shadowsUniformBufferHandle = backend->createBuffer(BufferBinding::UNIFORM, sizeof(m_shadowsUniformsBufferData));
   m_lightsUniformBufferHandle = backend->createBuffer(BufferBinding::UNIFORM, sizeof(m_lightUniformsBufferData));
+  m_froxelBufferHandle = backend->createBuffer(BufferBinding::UNIFORM, Froxelizer::kMaxFroxelCount * sizeof(uint32_t));
+  m_recordBufferHandle = backend->createBuffer(BufferBinding::UNIFORM, Froxelizer::kRecordBufferSize);
   m_viewDescriptorSetLayout = backend->createDescriptorSetLayout(DescriptorSetLayoutBindings::perView());
   m_objectDescriptorSetLayout = backend->createDescriptorSetLayout(DescriptorSetLayoutBindings::perObject());
   m_viewDescriptorSet = backend->createDescriptorSet(m_viewDescriptorSetLayout);
@@ -73,6 +91,8 @@ Renderer::Renderer(RenderAPI* renderApi, AssetServer& server, AssetStorage<Mater
   backend->updateDescriptorSetBuffer(m_viewDescriptorSet, m_viewUniformBufferHandle, std::to_underlying(PerViewDescriptorBindings::FRAME_UNIFORMS));
   backend->updateDescriptorSetBuffer(m_viewDescriptorSet, m_shadowsUniformBufferHandle, std::to_underlying(PerViewDescriptorBindings::SHADOWS));
   backend->updateDescriptorSetBuffer(m_viewDescriptorSet, m_lightsUniformBufferHandle, std::to_underlying(PerViewDescriptorBindings::LIGHTS));
+  backend->updateDescriptorSetBuffer(m_viewDescriptorSet, m_froxelBufferHandle, std::to_underlying(PerViewDescriptorBindings::FROXELS));
+  backend->updateDescriptorSetBuffer(m_viewDescriptorSet, m_recordBufferHandle, std::to_underlying(PerViewDescriptorBindings::FROXEL_RECORDS));
 
   backend->updateDescriptorSetTexture(m_viewDescriptorSet, m_iblDfgLut->getHandle(), std::to_underlying(PerViewDescriptorBindings::IBL_DFG_LUT), kClampToEdgeSampler);
   m_iblSpecularMap = m_defaultIblSpecular->getHandle();
@@ -86,6 +106,8 @@ Renderer::Renderer(RenderAPI* renderApi, AssetServer& server, AssetStorage<Mater
     backend->updateDescriptorSetBuffer(descriptorSet, buffer, std::to_underlying(PerViewDescriptorBindings::FRAME_UNIFORMS));
     backend->updateDescriptorSetBuffer(descriptorSet, m_shadowsUniformBufferHandle, std::to_underlying(PerViewDescriptorBindings::SHADOWS));
     backend->updateDescriptorSetBuffer(descriptorSet, m_lightsUniformBufferHandle, std::to_underlying(PerViewDescriptorBindings::LIGHTS));
+    backend->updateDescriptorSetBuffer(descriptorSet, m_froxelBufferHandle, std::to_underlying(PerViewDescriptorBindings::FROXELS));
+    backend->updateDescriptorSetBuffer(descriptorSet, m_recordBufferHandle, std::to_underlying(PerViewDescriptorBindings::FROXEL_RECORDS));
   }
 
   m_skyboxMaterial = MaterialInstance::create(materialInstances, server, *m_renderAPI, server.load<Material>(materials::kSkybox));
@@ -353,28 +375,61 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
 
   prepareShadows(camera, lightDir);
 
-  uint32_t lightCount = 0;
+  const Frustum viewFrustum(camera.projection * camera.view);
+  const glm::vec3 cameraPosition(m_perViewUniformBufferData.viewInverse[3]);
+  const auto addIfVisible = [&](const FroxelLight& froxel, const LightUniform& uniform) {
+    const glm::vec4& sphere = froxel.sphere;
+    if (!viewFrustum.intersects(sphere)) return;
+    const float distance = std::max(0.0f, glm::length(glm::vec3(sphere) - cameraPosition) - sphere.w);
+    m_visibleLights.push_back({ uniform, froxel, distance });
+  };
 
+  m_visibleLights.clear();
   for (auto&& [entity, light, tr] : scene.view<PointLight, TransformComponent>().each()) {
-    if (lightCount == m_lightUniformsBufferData.size()) break;
-    auto& uniform = m_lightUniformsBufferData[lightCount++];
-    uniform.type = 0;
-    uniform.lightPositionFalloff = glm::vec4(tr.world().position, 1.0f / (light.radius * light.radius));
-    uniform.lightColorIntensity = glm::vec4(light.color, light.intensity);
+    if (scene.registry().all_of<Disabled>(entity)) continue;
+    const glm::vec3 position = tr.world().position;
+    addIfVisible(FroxelLight { .sphere = boundingSphere(light, position) }, LightUniform {
+      .lightPositionFalloff = glm::vec4(position, 1.0f / (light.radius * light.radius)),
+      .lightColorIntensity = glm::vec4(light.color, light.intensity),
+      .type = 0,
+    });
   }
 
   for (auto&& [entity, light, tr] : scene.view<SpotLight, TransformComponent>().each()) {
-    if (lightCount == m_lightUniformsBufferData.size()) break;
+    if (scene.registry().all_of<Disabled>(entity)) continue;
     const Transform& world = tr.world();
-    auto& uniform = m_lightUniformsBufferData[lightCount++];
-    uniform.type = 1;
-    uniform.lightPositionFalloff = glm::vec4(world.position, 1.0f / (light.radius * light.radius));
-    uniform.lightColorIntensity = glm::vec4(light.color, light.intensity);
-    uniform.direction = world.rotation * glm::vec3(0.0f, 0.0f, -1.0f);
-    uniform.scaleOffset = getSpotLightScaleOffset(light.innerAngle, light.outerAngle);
+    const glm::vec3 direction = world.rotation * glm::vec3(0.0f, 0.0f, -1.0f);
+    addIfVisible(getSpotFroxelLight(light, world.position, direction), LightUniform {
+      .lightPositionFalloff = glm::vec4(world.position, 1.0f / (light.radius * light.radius)),
+      .lightColorIntensity = glm::vec4(light.color, light.intensity),
+      .direction = direction,
+      .type = 1,
+      .scaleOffset = getSpotLightScaleOffset(light.innerAngle, light.outerAngle),
+    });
   }
 
+  // Over the limit, keep the lights closest to the camera.
+  if (m_visibleLights.size() > m_lightUniformsBufferData.size()) {
+    const auto keep = m_visibleLights.begin() + static_cast<std::ptrdiff_t>(m_lightUniformsBufferData.size());
+    std::nth_element(m_visibleLights.begin(), keep, m_visibleLights.end(),
+      [](const VisibleLight& a, const VisibleLight& b) { return a.distance < b.distance; });
+    m_visibleLights.erase(keep, m_visibleLights.end());
+  }
+
+  const auto lightCount = static_cast<uint32_t>(m_visibleLights.size());
+  m_froxelLights.clear();
+  for (uint32_t i = 0; i < lightCount; i++) {
+    m_lightUniformsBufferData[i] = m_visibleLights[i].uniform;
+    m_froxelLights.push_back(m_visibleLights[i].froxel);
+  }
   m_perViewUniformBufferData.lightCount = lightCount;
+
+  m_froxelizer.prepare(glm::uvec2(glm::max(camera.extent, glm::ivec2(0))), camera.projection, m_settings.froxels);
+  m_froxelizer.froxelize(m_froxelLights, camera.view);
+  const FroxelParams froxelParams = m_froxelizer.params();
+  m_perViewUniformBufferData.froxelZParams = froxelParams.zParams;
+  m_perViewUniformBufferData.froxelFParams = froxelParams.fParams;
+  m_perViewUniformBufferData.flags = m_settings.froxels.visualize ? std::to_underlying(ViewFlags::VisualizeFroxels) : 0u;
 
   const Skybox* skybox = camera.skybox;
   m_drawSkybox = skybox && skybox->cubemap;
@@ -407,7 +462,6 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
   m_renderData.clear();
   m_renderData.reserve(meshCount * 2);
 
-  const Frustum viewFrustum(camera.projection * camera.view);
   const auto cascades = m_shadowMapManager.cascades();
   std::array<Frustum, kMaxShadowCascades> cascadeFrustums;
   for (size_t i = 0; i < cascades.size(); i++) {
@@ -517,6 +571,12 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
   backend.updateBuffer(m_viewUniformBufferHandle, &m_perViewUniformBufferData, sizeof(m_perViewUniformBufferData));
   backend.updateBuffer(m_shadowsUniformBufferHandle, &m_shadowsUniformsBufferData, sizeof(m_shadowsUniformsBufferData));
   backend.updateBuffer(m_lightsUniformBufferHandle, m_lightUniformsBufferData.data(), sizeof(m_lightUniformsBufferData));
+  if (const auto froxels = m_froxelizer.froxelBuffer(); !froxels.empty()) {
+    backend.updateBuffer(m_froxelBufferHandle, froxels.data(), froxels.size_bytes());
+  }
+  if (const auto records = m_froxelizer.recordBuffer(); !records.empty()) {
+    backend.updateBuffer(m_recordBufferHandle, records.data(), records.size_bytes());
+  }
   if (objectIndex > 0) {
     backend.updateBuffer(m_objectsUniformBufferHandle, m_perObjectUniformBufferData.data(), objectIndex * sizeof(PerObjectUniforms));
   }

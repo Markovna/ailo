@@ -71,6 +71,8 @@ add_library(ailo STATIC
     render/RenderPrimitive.h
     render/Renderer.cpp
     render/Renderer.h
+    render/Froxelizer.cpp
+    render/Froxelizer.h
     ecs/Scene.cpp
     ecs/Scene.h
     utils/Utils.h

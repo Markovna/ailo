@@ -41,6 +41,17 @@ struct Frustum {
         }
         return true;
     }
+
+    // Conservative like the box test. sphere: xyz center, w radius.
+    bool intersects(const glm::vec4& sphere) const noexcept {
+        const glm::vec3 center(sphere);
+        for (const glm::vec4& plane : planes) {
+            if (glm::dot(glm::vec3(plane), center) + plane.w < -sphere.w) {
+                return false;
+            }
+        }
+        return true;
+    }
 };
 
 }

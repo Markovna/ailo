@@ -143,6 +143,31 @@ Light getLight(int index) {
     return light;
 }
 
+// x: first record, y: light count of the froxel this fragment falls in.
+uvec2 getFroxelRecords() {
+    float viewDepth = -(view.view * vec4(fragPosWorld, 1.0)).z;
+    float slice = log2(max(viewDepth, 0.0) * view.froxelZParams.x) * view.froxelZParams.y + view.froxelZParams.z;
+    uvec3 froxel = uvec3(uvec2(gl_FragCoord.xy) / view.froxelFParams.w, uint(clamp(slice, 0.0, view.froxelZParams.z - 1.0)));
+    uint index = froxel.x * view.froxelFParams.x + froxel.y * view.froxelFParams.y + froxel.z * view.froxelFParams.z;
+    uint entry = froxels[index >> 2u][index & 3u];
+    return uvec2(entry >> 16u, entry & 0xFFFFu);
+}
+
+int getFroxelLightIndex(uint record) {
+    uint word = froxelRecords[record >> 4u][(record >> 2u) & 3u];
+    return int((word >> ((record & 3u) * 8u)) & 0xFFu);
+}
+
+vec3 getFroxelDebugColor(uint count) {
+    const vec3 ramp[5] = vec3[](vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 1.0), vec3(0.0, 1.0, 0.0), vec3(1.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0));
+    if (count == 0u) {
+        return vec3(0.0);
+    }
+    float x = clamp(float(count) / 16.0, 0.0, 1.0) * 4.0;
+    int i = min(int(x), 3);
+    return mix(ramp[i], ramp[i + 1], x - float(i));
+}
+
 Light getDirectionalLight() {
     Light light;
     light.colorIntensity = view.lightColorIntensity;
@@ -309,9 +334,9 @@ vec4 evaluateMaterial(const MaterialInputs material) {
     color += surfaceShading(pixel, directionalLight, 1.0);
 #endif
 
-    int lightCount = min(int(view.lightCount), DYNAMIC_LIGHTS_COUNT);
-    for(int i = 0; i < lightCount; i++) {
-        Light light = getLight(i);
+    uvec2 froxel = getFroxelRecords();
+    for (uint record = froxel.x; record < froxel.x + froxel.y; record++) {
+        Light light = getLight(getFroxelLightIndex(record));
 #if defined(MATERIAL_HAS_CUSTOM_SURFACE_SHADING)
         color += customSurfaceShading(material, pixel, light, 1.0);
 #else
@@ -333,6 +358,10 @@ vec4 evaluateMaterial(const MaterialInputs material) {
 
     color.rgb += ambientLuminance * (Fd + Fr);
     color.rgb += material.emissive;
+
+    if ((view.flags & VIEW_FLAG_VISUALIZE_FROXELS) != 0u) {
+        color.rgb = mix(color.rgb, getFroxelDebugColor(froxel.y), 0.5);
+    }
 
 #if defined(VARIANT_HAS_SHADOWING)
     if ((shadows.shadowFlags & SHADOW_FLAG_VISUALIZE_CASCADES) != 0u) {

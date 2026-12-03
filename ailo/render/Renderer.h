@@ -8,6 +8,7 @@
 #include "Color.h"
 #include "common/move_only_function.h"
 #include "Renderable.h"
+#include "Froxelizer.h"
 #include "ShadowMapManager.h"
 #include "render/lighting/LightingPackage.h"
 
@@ -28,7 +29,24 @@ struct PerViewUniforms {
   float iblIntensity;
   float exposure;
   glm::vec4 iblSH[lighting::kIrradianceSHCount];
+
+  // Froxel lookup
+  glm::vec4 froxelZParams;
+  glm::uvec4 froxelFParams;
+  uint32_t flags;
+  uint32_t __padding1;
+  uint32_t __padding2;
+  uint32_t __padding3;
 };
+static_assert(sizeof(PerViewUniforms) % 16 == 0, "std140 rounds the struct up to 16 bytes");
+
+enum class ViewFlags : uint32_t {
+  None = 0,
+  VisualizeFroxels = 1 << 0
+};
+
+static_assert(Froxelizer::kMaxFroxelCount == 4096 && Froxelizer::kRecordBufferSize == 16384,
+              "must match FROXEL_BUFFER_ENTRY_COUNT and FROXEL_RECORD_BUFFER_SIZE in common_uniforms.glsl");
 
 struct ShadowCascadeUniform {
   alignas(16) glm::mat4 lightFromWorld;
@@ -103,6 +121,7 @@ struct RendererSettings {
   uint32_t shadowMapSize = 1024;
   uint8_t msaaSamples = 1;
   ShadowSettings shadows;
+  FroxelSettings froxels;
   Color clearColor { 0.1f, 0.1f, 0.3f, 1.0f };
 };
 
@@ -118,7 +137,9 @@ enum class PerViewDescriptorBindings {
   LIGHTS = 2,
   IBL_SPECULAR_MAP = 3,
   IBL_DFG_LUT = 4,
-  SHADOW_MAP = 5
+  SHADOW_MAP = 5,
+  FROXELS = 6,
+  FROXEL_RECORDS = 7
 };
 
 enum class PerObjectDescriptorBindings {
@@ -158,6 +179,16 @@ public:
       {
         .binding = std::to_underlying(PerViewDescriptorBindings::SHADOW_MAP),
         .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+        .stageFlags = vk::ShaderStageFlagBits::eFragment
+      },
+      {
+        .binding = std::to_underlying(PerViewDescriptorBindings::FROXELS),
+        .descriptorType = vk::DescriptorType::eUniformBuffer,
+        .stageFlags = vk::ShaderStageFlagBits::eFragment
+      },
+      {
+        .binding = std::to_underlying(PerViewDescriptorBindings::FROXEL_RECORDS),
+        .descriptorType = vk::DescriptorType::eUniformBuffer,
         .stageFlags = vk::ShaderStageFlagBits::eFragment
       }
     };
@@ -232,6 +263,7 @@ public:
   TextureHandle getShadowMapTexture() const { return m_shadowMapTexture; }
   // Read every frame, so it can be tweaked at runtime.
   ShadowSettings& shadowSettings() { return m_settings.shadows; }
+  FroxelSettings& froxelSettings() { return m_settings.froxels; }
 
 private:
   using PerObjectUniformBufferData = std::vector<PerObjectUniforms>;
@@ -281,6 +313,17 @@ private:
   std::vector<OverlayPass> m_overlayPasses;
 
   Unique<gpu::Buffer> m_dummyBonesBuffer;
+
+  struct VisibleLight {
+    LightUniform uniform;
+    FroxelLight froxel;
+    float distance;
+  };
+  std::vector<VisibleLight> m_visibleLights;
+  std::vector<FroxelLight> m_froxelLights;
+  Froxelizer m_froxelizer;
+  Unique<gpu::Buffer> m_froxelBufferHandle;
+  Unique<gpu::Buffer> m_recordBufferHandle;
 
   std::vector<RenderData> m_renderData;
   ShadowMapManager m_shadowMapManager;
