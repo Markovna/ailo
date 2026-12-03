@@ -1,9 +1,6 @@
 #pragma once
 
-#include <optional>
-
 #include "Renderer.h"
-#include "VulkanDevice.h"
 
 namespace ailo {
 
@@ -14,6 +11,8 @@ struct WindowSwapChain {
 };
 
 // Requires: PlatformPlugin (Window), AssetPlugin (AssetServer).
+// Optional: VulkanSharedContext, to render with Vulkan objects created by someone else (e.g. an OpenXR runtime);
+//           without it the RenderAPI creates its own.
 // Resources: RenderAPI, WindowSwapChain, AssetStorage<T> for Texture, Material, Mesh, Skin, AnimationClip, MaterialInstance, Model
 //            and IndirectLight, DefaultAssets, Renderer. Registers the asset loaders, chosen by the key's extension:
 //            Texture (.tex, or an image: .png, .jpg, .jpeg, .tga, .bmp, .hdr), Material (.mat), Model
@@ -29,7 +28,6 @@ struct WindowSwapChain {
 //           own them through resources inserted after the RenderAPI (or release them in a Shutdown system).
 struct RenderPlugin {
     RendererSettings settings;
-    std::optional<VulkanSharedContext> sharedContext;
 
     void build(App& app);
 };
