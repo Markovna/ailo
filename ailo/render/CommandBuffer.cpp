@@ -38,7 +38,7 @@ CommandsPool::CommandsPool(vk::Device device, vk::CommandPool commandPool) :
     semaphoreInfo.pNext = &timelineInfo;
     m_timeline = device.createSemaphore(semaphoreInfo);
 
-    const uint32_t numCommandBuffers = 3;
+    const uint32_t numCommandBuffers = 5;
     vk::CommandBufferAllocateInfo allocInfo{};
     allocInfo.commandPool = commandPool;
     allocInfo.level = vk::CommandBufferLevel::ePrimary;

@@ -130,7 +130,10 @@ void RenderAPI::waitIdle() {
 }
 
 void RenderAPI::collectGarbage() {
-    m_commands.gc();
+    // TODO: Freeing right after resize deadlocks the iGPU on Windows: its present waits
+    // on the window thread, blocked in vkFreeMemory. Delaying release until command buffer
+    // reuse avoids it. Will fix it properly when the render gets its own thread.
+    // m_commands.gc();
 
     m_swapChains.collect();
 
