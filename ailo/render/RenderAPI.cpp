@@ -523,11 +523,6 @@ Unique<gpu::Program> RenderAPI::createProgram(const ShaderDescription& descripti
     return m_programs.make(*m_device, description);
 }
 
-void RenderAPI::beginRenderPass(const RenderPassDescription& description, const Color& clearColor) {
-    assert(m_currentSwapChain && "Not inside a frame");
-    beginRenderPass(m_currentSwapChain->getCurrentRenderTarget().getHandle(), description, clearColor);
-}
-
 void RenderAPI::beginRenderPass(const RenderTargetHandle& rth, const RenderPassDescription& description,
     const Color& clearColor) {
     m_currentRenderPassState = {};

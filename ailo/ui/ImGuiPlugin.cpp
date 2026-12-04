@@ -116,9 +116,9 @@ void ImGuiPlugin::build(App& app) {
     auto& imgui = app.insertResource<ImGuiRenderer>(&app.resource<RenderAPI>());
     app.insertResource<InputCapture>();
 
-    app.resource<Renderer>().addOverlayPass([&imgui] {
+    app.resource<Renderer>().addOverlayPass([&imgui](const RenderTargetHandle& target) {
         ImGui::Render();
-        imgui.processImGuiCommands(ImGui::GetDrawData(), ImGui::GetIO());
+        imgui.processImGuiCommands(ImGui::GetDrawData(), ImGui::GetIO(), target);
     });
 
     subscribeInput(app.resource<InputSystem>());

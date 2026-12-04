@@ -114,6 +114,8 @@ struct ViewInfo {
   float exposure = 1.0f;
   const Skybox* skybox = nullptr;
   const SceneLighting* lighting = nullptr;
+  // Where the final image goes. Left empty, the swapchain's current image is used; a headless swapchain needs one.
+  RenderTargetHandle renderTarget {};
 };
 
 struct RendererSettings {
@@ -238,17 +240,17 @@ struct RenderData {
 
 class Renderer {
 public:
-  using OverlayPass = move_only_function<void()>;
+  using OverlayPass = move_only_function<void(const RenderTargetHandle&)>;
 
   Renderer(RenderAPI*, AssetServer&, AssetStorage<MaterialInstance>&,
            const RendererSettings& settings = {});
   ~Renderer();
 
-  void render(const SwapChainHandle& swapChain, Scene& scene, Query<Renderable> renderables, const ViewInfo& camera);
-  void render(const SwapChainHandle& swapChain, const RenderTargetHandle& target, Scene& scene,
-              Query<Renderable> renderables, const ViewInfo& camera);
+  // Renders into camera.renderTarget if it's set, otherwise into the swapchain's current image.
+  void render(const Unique<gpu::SwapChain>& swapChain, Scene& scene, Query<Renderable> renderables, const ViewInfo& camera);
 
-  // Passes recorded after the scene passes, in registration order (e.g. UI). Each pass begins its own render pass.
+  // Passes recorded after the scene passes, in registration order (e.g. UI). Each pass begins its own render pass
+  // on the given target.
   void addOverlayPass(OverlayPass pass);
 
   bool beginFrame(const SwapChainHandle& swapChain);
@@ -256,7 +258,6 @@ public:
   void prepareShadows(const ViewInfo& camera, const glm::vec3& lightDirection);
   void shadowPass();
   void colorPass();
-  void tonemapPass();
   void tonemapPass(const RenderTargetHandle& target);
   void endFrame();
 

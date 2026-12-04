@@ -141,7 +141,7 @@ void ImGuiRenderer::updateTexture(ImTextureData* tex) {
   }
 }
 
-void ImGuiRenderer::processImGuiCommands(ImDrawData* drawData, const ImGuiIO& io) {
+void ImGuiRenderer::processImGuiCommands(ImDrawData* drawData, const ImGuiIO& io, const RenderTargetHandle& target) {
     // Avoid rendering when minimized
     if (drawData->DisplaySize.x <= 0.0f || drawData->DisplaySize.y <= 0.0f) {
         return;
@@ -261,7 +261,7 @@ void ImGuiRenderer::processImGuiCommands(ImDrawData* drawData, const ImGuiIO& io
     renderPass.color[0] = { vk::AttachmentLoadOp::eLoad, vk::AttachmentStoreOp::eStore };
     renderPass.depth = { vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eDontCare };
 
-    m_renderAPI->beginRenderPass(renderPass);
+    m_renderAPI->beginRenderPass(target, renderPass);
     // Setup render state
     setupRenderState(drawData, io, fbWidth, fbHeight);
 

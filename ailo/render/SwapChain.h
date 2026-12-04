@@ -37,7 +37,7 @@ public:
     void setFrameScheduledCallback(FrameCallback callback) { m_frameScheduled = std::move(callback); }
     const FrameCallback& getFrameScheduledCallback() const { return m_frameScheduled; }
 
-    const Shared<RenderTarget>& getCurrentRenderTarget() const {
+    const Shared<RenderTarget>& getRenderTarget() const {
         assert(!isHeadless() && "Headless swapchain has no target: pass an explicit RenderTarget");
         return m_renderTargets[m_currentImageIndex];
     }

@@ -16,7 +16,7 @@ public:
     ImGuiRenderer(const ImGuiRenderer&) = delete;
     ImGuiRenderer& operator=(const ImGuiRenderer&) = delete;
 
-    void processImGuiCommands(ImDrawData* drawData, const ImGuiIO& io);
+    void processImGuiCommands(ImDrawData* drawData, const ImGuiIO& io, const RenderTargetHandle& target);
 
 private:
     void createPipeline();

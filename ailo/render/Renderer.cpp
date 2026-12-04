@@ -11,6 +11,7 @@
 #include "embedded/shaders.h"
 #include "MaterialInstance.h"
 #include "Skybox.h"
+#include "SwapChain.h"
 #include "utils/Log.h"
 #include "ecs/Lights.h"
 #include "ecs/SceneLighting.h"
@@ -120,35 +121,22 @@ Renderer::Renderer(RenderAPI* renderApi, AssetServer& server, AssetStorage<Mater
 
 Renderer::~Renderer() = default;
 
-void Renderer::render(const SwapChainHandle& swapChain, Scene& scene, Query<Renderable> renderables, const ViewInfo& camera) {
+void Renderer::render(const Unique<gpu::SwapChain>& swapChain, Scene& scene, Query<Renderable> renderables, const ViewInfo& camera) {
   if (!beginFrame(swapChain)) {
     return;
   }
 
-  prepare(scene, renderables, camera);
-  updateHdrTarget(camera.extent);
-  shadowPass();
-  colorPass();
-  tonemapPass();
-
-  for (auto& pass : m_overlayPasses) {
-    pass();
-  }
-
-  endFrame();
-}
-
-void Renderer::render(const SwapChainHandle& swapChain, const RenderTargetHandle& target, Scene& scene,
-                      Query<Renderable> renderables, const ViewInfo& camera) {
-  if (!beginFrame(swapChain)) {
-    return;
-  }
+  const RenderTargetHandle target = camera.renderTarget ? camera.renderTarget : swapChain->getRenderTarget();
 
   prepare(scene, renderables, camera);
   updateHdrTarget(camera.extent);
   shadowPass();
   colorPass();
   tonemapPass(target);
+
+  for (auto& pass : m_overlayPasses) {
+    pass(target);
+  }
 
   endFrame();
 }
@@ -266,14 +254,6 @@ RenderPassDescription tonemapPassDescription() {
   renderPass.color[0] = { .load = vk::AttachmentLoadOp::eDontCare, .store = vk::AttachmentStoreOp::eStore };
   return renderPass;
 }
-}
-
-void Renderer::tonemapPass() {
-  RenderAPI* backend = m_renderAPI;
-  m_tonemapMaterial->commit(*backend);
-  backend->beginRenderPass(tonemapPassDescription());
-  drawPostProcess(*m_tonemapMaterial);
-  backend->endRenderPass();
 }
 
 void Renderer::tonemapPass(const RenderTargetHandle& target) {
