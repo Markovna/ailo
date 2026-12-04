@@ -145,6 +145,10 @@ std::string generateShader(const MaterialDefinition& def, ShaderStage stage, Var
 
     define(out, "SHADING_MODEL_LIT", pkg.shadingModel == ShadingModel::Lit);
     define(out, "SHADING_MODEL_UNLIT", pkg.shadingModel == ShadingModel::Unlit);
+    define(out, "BLEND_MODE_OPAQUE", pkg.blending == BlendingMode::Opaque);
+    define(out, "BLEND_MODE_TRANSPARENT", pkg.blending == BlendingMode::Transparent);
+    define(out, "BLEND_MODE_FADE", pkg.blending == BlendingMode::Fade);
+    define(out, "BLEND_MODE_ADD", pkg.blending == BlendingMode::Add);
     define(out, "HAS_ATTRIBUTE_COLOR", pkg.requiredAttributes & uint8_t(VertexAttribute::Color));
     define(out, "HAS_ATTRIBUTE_UV0", pkg.requiredAttributes & uint8_t(VertexAttribute::UV0));
     define(out, "HAS_ATTRIBUTE_TANGENTS", pkg.requiredAttributes & uint8_t(VertexAttribute::Tangents));

@@ -20,7 +20,10 @@ std::string_view toString(ShadingModel v) {
 
 std::string_view toString(BlendingMode v) {
     switch (v) {
-        case BlendingMode::Opaque: return "opaque";
+        case BlendingMode::Opaque:      return "opaque";
+        case BlendingMode::Transparent: return "transparent";
+        case BlendingMode::Fade:        return "fade";
+        case BlendingMode::Add:         return "add";
     }
     return "?";
 }

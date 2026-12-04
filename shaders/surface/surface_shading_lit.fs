@@ -62,6 +62,10 @@ void getPixel(const MaterialInputs material, out Pixel pixel) {
     pixel.metallic = metallic;
 
     pixel.diffuseColor = baseColor.rgb * (1.0 - metallic);
+#if defined(BLEND_MODE_TRANSPARENT) || defined(BLEND_MODE_ADD)
+    // Premultiplied alpha, applied to diffuse only: specular and emissive light isn't attenuated by opacity.
+    pixel.diffuseColor *= baseColor.a;
+#endif
 
     float reflectance = material.reflectance;
     pixel.reflectance = 0.16 * reflectance * reflectance;
@@ -358,6 +362,10 @@ vec4 evaluateMaterial(const MaterialInputs material) {
 
     color.rgb += ambientLuminance * (Fd + Fr);
     color.rgb += material.emissive;
+
+#if defined(BLEND_MODE_FADE)
+    color.rgb *= pixel.baseColor.a;
+#endif
 
     if ((view.flags & VIEW_FLAG_VISUALIZE_FROXELS) != 0u) {
         color.rgb = mix(color.rgb, getFroxelDebugColor(froxel.y), 0.5);

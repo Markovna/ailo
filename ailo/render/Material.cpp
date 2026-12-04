@@ -23,6 +23,19 @@ Material::Material(RenderAPI* renderApi, material::MaterialPackage package)
     m_raster.colorWriteEnable = raster.colorWrite;
     m_raster.depthCompareOp = raster.depthCulling ? raster.depthFunc : CompareOp::Always;
 
+    // Shaders output premultiplied color for every blended mode.
+    if (material::isBlended(m_package.blending)) {
+        const BlendFunction dst = m_package.blending == material::BlendingMode::Add
+            ? BlendFunction::ONE : BlendFunction::ONE_MINUS_SRC_ALPHA;
+        m_raster.blendEnable = true;
+        m_raster.rgbBlendOp = BlendOperation::ADD;
+        m_raster.alphaBlendOp = BlendOperation::ADD;
+        m_raster.srcRgbBlendFunc = BlendFunction::ONE;
+        m_raster.srcAlphaBlendFunc = BlendFunction::ONE;
+        m_raster.dstRgbBlendFunc = dst;
+        m_raster.dstAlphaBlendFunc = dst;
+    }
+
     constexpr auto kAllStages = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
     if (m_package.uniformBlockSize > 0) {
         m_descriptorSetLayoutBindings.push_back({

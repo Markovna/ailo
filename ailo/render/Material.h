@@ -11,6 +11,7 @@ namespace ailo {
 
 namespace materials {
 constexpr auto kLit = "engine:/materials/lit.mat";
+constexpr auto kLitTransparent = "engine:/materials/lit_transparent.mat";
 constexpr auto kSkybox = "engine:/materials/skybox.mat";
 constexpr auto kTonemap = "engine:/materials/tonemap.mat";
 }
@@ -22,6 +23,8 @@ public:
     const std::string& getName() const { return m_package.name; }
     const material::MaterialPackage& getPackage() const { return m_package; }
     const material::MaterialParameter* findParameter(std::string_view name) const { return m_package.findParameter(name); }
+    material::BlendingMode getBlendingMode() const { return m_package.blending; }
+    bool isBlended() const { return material::isBlended(m_package.blending); }
 
     DescriptorSetLayoutHandle getDescriptorSetLayout() const { return m_descriptorSetLayout; }
 

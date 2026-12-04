@@ -1,6 +1,8 @@
 #include "Renderer.h"
 
 #include <algorithm>
+#include <bit>
+#include <span>
 
 #include <ecs/Scene.h>
 
@@ -44,6 +46,17 @@ static constexpr uint32_t kVisibleInView = 1u << 0;
 
 static constexpr uint32_t visibleInCascade(uint32_t cascade) {
   return 1u << (cascade + 1);
+}
+
+static constexpr uint64_t kSortKeyBlended = 1ull << 63;
+
+static uint64_t makeSortKey(bool blended, float viewDepth) {
+  const uint32_t depthBits = std::bit_cast<uint32_t>(std::max(viewDepth, 0.0f));
+  return blended ? kSortKeyBlended | (UINT32_MAX - depthBits) : depthBits;
+}
+
+static bool isBlendedSortKey(uint64_t key) {
+  return key & kSortKeyBlended;
 }
 
 static glm::vec2 getSpotLightScaleOffset(float inner, float outer) {
@@ -219,7 +232,8 @@ void Renderer::colorPass() {
 
   PipelineState pipelineState {};
 
-  for(const RenderData& renderData : m_renderData) {
+  const auto draw = [&](std::span<const RenderData> entries) {
+    for (const RenderData& renderData : entries) {
       if (!renderData.colorProgram || !(renderData.visibility & kVisibleInView)) {
         continue;
       }
@@ -240,9 +254,18 @@ void Renderer::colorPass() {
       backend->bindIndexBuffer(renderData.indexBuffer, renderData.indexType);
       backend->bindVertexBuffer(renderData.vertexBuffer);
       backend->drawIndexed(renderData.indexCount, 1, renderData.indexOffset);
-  }
+    }
+  };
 
+  // m_renderData is sorted with the blended entries last; they composite over the opaque scene and the sky.
+  const auto firstBlended = std::ranges::partition_point(m_renderData,
+    [](const RenderData& r) { return !isBlendedSortKey(r.sortKey); });
+  const std::span<const RenderData> all(m_renderData);
+  const auto opaqueCount = static_cast<size_t>(firstBlended - m_renderData.begin());
+
+  draw(all.first(opaqueCount));
   drawSkybox();
+  draw(all.subspan(opaqueCount));
 
   backend->endRenderPass();
 }
@@ -342,7 +365,7 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
   m_perViewUniformBufferData.projectionInverse = inverse(camera.projection);
   m_perViewUniformBufferData.view = camera.view;
   m_perViewUniformBufferData.viewInverse = inverse(camera.view);
-  m_perViewUniformBufferData.lightColorIntensity = glm::vec4(1.0f, 1.0f, 1.0f, sceneLighting->sunIntensity);
+  m_perViewUniformBufferData.lightColorIntensity = glm::vec4(sceneLighting->color, sceneLighting->sunIntensity);
   m_perViewUniformBufferData.iblIntensity = sceneLighting->iblIntensity;
   m_perViewUniformBufferData.exposure = camera.exposure;
   m_perViewUniformBufferData.lightDirection = -lightDir;
@@ -459,8 +482,10 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
 
     // Skinned meshes are never culled: their bind-pose bounds don't follow the animation.
     uint32_t visibility = visibleEverywhere;
+    glm::vec3 center(model[3]);
     if (!skinned) {
       const Aabb bounds = mesh->bounds.transformed(model);
+      center = bounds.center();
       visibility = viewFrustum.intersects(bounds) ? kVisibleInView : 0u;
       if (renderable.castShadows) {
         for (uint32_t i = 0; i < cascades.size(); i++) {
@@ -479,6 +504,8 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
     material::Variant variant {};
     if (skinned) variant.key |= material::Variant::SKINNING;
     if (renderable.receiveShadows) variant.key |= material::Variant::SHADOWS;
+
+    const float viewDepth = -(camera.view * glm::vec4(center, 1.0f)).z;
 
     for(size_t i = 0; i < mesh->faces.size(); i++) {
       auto& [indexOffset, indexCount] = mesh->faces[i];
@@ -517,7 +544,8 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
 
       entry.objectBufferOffset = objectIndex * sizeof(PerObjectUniforms);
       entry.colorProgram = material.getProgram(variant);
-      entry.depthProgram = renderable.castShadows ? material.getProgram(material::Variant::depth(variant)) : ProgramHandle {};
+      entry.depthProgram = renderable.castShadows && !material.isBlended()
+        ? material.getProgram(material::Variant::depth(variant)) : ProgramHandle {};
       entry.vertexBufferLayout = mesh->vertexBuffer.getLayout();
       entry.materialInstance = instance.get();
       entry.indexBuffer = mesh->indexBuffer.getHandle();
@@ -526,10 +554,13 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
       entry.indexCount = indexCount;
       entry.indexOffset = indexOffset;
       entry.visibility = visibility;
+      entry.sortKey = makeSortKey(material.isBlended(), viewDepth);
     }
 
     objectIndex++;
   }
+
+  std::ranges::sort(m_renderData, {}, &RenderData::sortKey);
 
   if (m_drawSkybox) {
     auto& uniformBufferData = m_perObjectUniformBufferData[objectIndex];

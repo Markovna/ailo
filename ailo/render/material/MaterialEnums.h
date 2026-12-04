@@ -19,7 +19,14 @@ enum class ShadingModel : uint8_t {
 
 enum class BlendingMode : uint8_t {
     Opaque,
+    Transparent,    // premultiplied source-over; alpha scales diffuse only, specular and emissive stay
+    Fade,           // source-over; alpha scales the whole color
+    Add,
 };
+
+constexpr bool isBlended(BlendingMode mode) {
+    return mode != BlendingMode::Opaque;
+}
 
 enum class VertexDomain : uint8_t {
     Object,

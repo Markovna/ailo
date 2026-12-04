@@ -58,10 +58,10 @@ The `material` block is strict JSON (quoted keys and strings); `//` and
 | `parameters` | array, see below | none |
 | `requires` | `color`, `uv0`, `tangents`, `normal` (position is always available; `lit` and `tangents` imply `normal`) | none |
 | `variables` | up to 4 names of custom `vec4` interpolants | none |
-| `blending` | `opaque` | `opaque` |
+| `blending` | `opaque`, `transparent`, `fade`, `add` (see [Blending](#blending)) | `opaque` |
 | `vertexDomain` | `object` | `object` |
 | `culling` | `none`, `front`, `back`, `frontAndBack` | `back` |
-| `colorWrite`, `depthWrite`, `depthCulling` | bool (`depthCulling: false` disables the depth test) | `true` |
+| `colorWrite`, `depthWrite`, `depthCulling` | bool (`depthCulling: false` disables the depth test) | `true`; `depthWrite` is `false` for blended materials |
 | `depthFunc` | `never`, `less`, `equal`, `lessEqual`, `greater`, `notEqual`, `greaterEqual`, `always` | `less` |
 | `doubleSided` | bool | `false` |
 | `variantFilter` | `skinning`, `shadowReceiver`: variants the material never needs | none |
@@ -107,6 +107,20 @@ The `material` block is strict JSON (quoted keys and strings); `//` and
   texc stores normal maps as x and y only (`tools/texc/README.md`), so sample them through it, not as `rgb * 2 - 1`.
 
 Errors in the material's code are reported against the `.mat` file and line.
+
+### Blending
+
+`material.baseColor.a` is the opacity; write it straight (not premultiplied), the templates premultiply.
+
+| Mode | Result |
+|---|---|
+| `opaque` | Alpha is ignored. |
+| `transparent` | Source-over with premultiplied alpha. Alpha scales the diffuse light only, so specular highlights, reflections and `emissive` stay at full strength (glass, plastic). |
+| `fade` | Source-over. Alpha scales the whole color, specular and `emissive` included (fading an object out). |
+| `add` | Adds the color, premultiplied like `transparent`, to what is behind (fire, glows). |
+
+The renderer draws blended materials after the opaque ones and the sky, sorted back to front by object, and they
+cast no shadows. They still receive shadows and lights.
 
 ### Custom surface shading
 

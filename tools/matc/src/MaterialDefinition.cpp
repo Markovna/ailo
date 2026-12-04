@@ -337,6 +337,9 @@ constexpr std::pair<std::string_view, ShadingModel> kShadingModels[] = {
 
 constexpr std::pair<std::string_view, BlendingMode> kBlendingModes[] = {
     { "opaque", BlendingMode::Opaque },
+    { "transparent", BlendingMode::Transparent },
+    { "fade", BlendingMode::Fade },
+    { "add", BlendingMode::Add },
 };
 
 constexpr std::pair<std::string_view, VertexDomain> kVertexDomains[] = {
@@ -387,6 +390,7 @@ void parseMaterialBlock(const Block& block, MaterialDefinition& def) {
     }
     const bool postProcess = pkg.domain == MaterialDomain::PostProcess;
 
+    bool depthWriteSet = false;
     for (const auto& [key, v] : root.asObject()) {
         if (postProcess && std::ranges::contains(kSurfaceOnlyProperties, key)) {
             fail(v.line, "\"" + key + "\" is not supported by postprocess materials");
@@ -416,7 +420,10 @@ void parseMaterialBlock(const Block& block, MaterialDefinition& def) {
         else if (key == "vertexDomain") pkg.vertexDomain = getEnum(v, "vertexDomain", kVertexDomains);
         else if (key == "culling") pkg.raster.culling = getEnum(v, "culling", kCullingModes);
         else if (key == "colorWrite") pkg.raster.colorWrite = getBool(v, "colorWrite");
-        else if (key == "depthWrite") pkg.raster.depthWrite = getBool(v, "depthWrite");
+        else if (key == "depthWrite") {
+            pkg.raster.depthWrite = getBool(v, "depthWrite");
+            depthWriteSet = true;
+        }
         else if (key == "depthCulling") pkg.raster.depthCulling = getBool(v, "depthCulling");
         else if (key == "depthFunc") pkg.raster.depthFunc = getEnum(v, "depthFunc", kDepthFuncs);
         else if (key == "doubleSided") pkg.raster.doubleSided = getBool(v, "doubleSided");
@@ -446,6 +453,10 @@ void parseMaterialBlock(const Block& block, MaterialDefinition& def) {
         };
         pkg.variantFilter = Variant::SKINNING | Variant::SHADOWS | Variant::DEPTH_ONLY;
         return;
+    }
+
+    if (isBlended(pkg.blending) && !depthWriteSet) {
+        pkg.raster.depthWrite = false;
     }
 
     // Lighting variants make no sense for unlit materials.
