@@ -10,6 +10,11 @@ namespace ailo {
 Window::Window(Platform& platform, const WindowDesc& desc)
     : m_platform(platform),
       m_handle(platform.createWindow(desc)) {
+    platform.setSurfaceCreatedCallback(m_handle, [this] {
+        for (auto& listener : m_surfaceCreatedListeners) {
+            listener();
+        }
+    });
     platform.setSurfaceLostCallback(m_handle, [this] {
         for (auto& listener : m_surfaceLostListeners) {
             listener();
@@ -44,7 +49,14 @@ NativeWindow Window::nativeWindow() const {
 
 bool Window::isRenderable() const {
     const auto [width, height] = framebufferSize();
-    return width > 0 && height > 0 && nativeWindow().window != nullptr;
+    return width > 0 && height > 0 && m_platform.hasSurface(m_handle) && !m_platform.isSuspended(m_handle);
+}
+
+void Window::onSurfaceCreated(std::function<void()> listener) {
+    if (m_platform.hasSurface(m_handle)) {
+        listener();
+    }
+    m_surfaceCreatedListeners.push_back(std::move(listener));
 }
 
 void Window::onSurfaceLost(std::function<void()> listener) {

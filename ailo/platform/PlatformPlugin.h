@@ -27,11 +27,13 @@ public:
     NativeWindow nativeWindow() const;
     bool isRenderable() const;
 
+    void onSurfaceCreated(std::function<void()> listener);
     void onSurfaceLost(std::function<void()> listener);
 
 private:
     Platform& m_platform;
     Platform::WindowHandle m_handle = nullptr;
+    std::vector<std::function<void()>> m_surfaceCreatedListeners;
     std::vector<std::function<void()>> m_surfaceLostListeners;
 };
 

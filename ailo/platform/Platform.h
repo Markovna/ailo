@@ -41,6 +41,12 @@ public:
     Extent framebufferSize(WindowHandle handle) const;
     NativeWindow nativeWindow(WindowHandle handle) const;
 
+    bool hasSurface(WindowHandle handle) const;
+    bool isSuspended(WindowHandle handle) const;
+
+    // Called while events are pumped, once per native window, right after it is created;
+    // The window may still be suspended then.
+    void setSurfaceCreatedCallback(WindowHandle handle, std::function<void()> callback);
     // Called while events are pumped, right before the native window goes away.
     void setSurfaceLostCallback(WindowHandle handle, std::function<void()> callback);
 

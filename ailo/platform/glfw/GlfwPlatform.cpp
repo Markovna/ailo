@@ -181,7 +181,17 @@ NativeWindow Platform::nativeWindow(WindowHandle handle) const {
 #endif
 }
 
-// A desktop window keeps its native window until it is destroyed.
+bool Platform::hasSurface(WindowHandle) const {
+    return true;
+}
+
+bool Platform::isSuspended(WindowHandle) const {
+    return false;
+}
+
+void Platform::setSurfaceCreatedCallback(WindowHandle, std::function<void()>) {
+}
+
 void Platform::setSurfaceLostCallback(WindowHandle, std::function<void()>) {
 }
 

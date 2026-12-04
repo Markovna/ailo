@@ -59,13 +59,9 @@ void updateSkinning(Scene& scene, RenderAPI& api, Query<Renderable, Exclude<Disa
 }
 
 void render(Renderer& renderer, World& world, Query<Renderable> renderables, Query<Camera, TransformComponent> cameras,
-            const Window& window, RenderAPI& api, WindowSwapChain& swapChain) {
-    if (!window.isRenderable()) {
+            const Window& window, WindowSwapChain& swapChain) {
+    if (!window.isRenderable() || !swapChain.swapChain) {
         return;
-    }
-
-    if (!swapChain.swapChain) {
-        swapChain.swapChain = api.createSwapChain(window.nativeWindow());
     }
 
     const auto [width, height] = window.framebufferSize();
@@ -94,6 +90,9 @@ void RenderPlugin::build(App& app) {
     auto& api = app.insertResource<RenderAPI>(app.tryResource<VulkanSharedContext>());
     auto& swapChain = app.insertResource<WindowSwapChain>();
 
+    window.onSurfaceCreated([&api, &swapChain, &window] {
+        swapChain.swapChain = api.createSwapChain(window.nativeWindow());
+    });
     window.onSurfaceLost([&api, &swapChain] {
         swapChain.swapChain.reset();
         api.waitIdle();

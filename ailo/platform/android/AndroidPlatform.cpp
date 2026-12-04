@@ -15,6 +15,7 @@ struct Platform::Impl {
     android_app* app = nullptr;
     std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
     bool paused = true;
+    std::function<void()> surfaceCreated;
     std::function<void()> surfaceLost;
     InputSystem* input = nullptr;
 
@@ -76,6 +77,12 @@ struct Platform::Impl {
 
     void onCommand(int32_t command) {
         switch (command) {
+            // The glue sets app->window before this runs.
+            case APP_CMD_INIT_WINDOW:
+                if (surfaceCreated) {
+                    surfaceCreated();
+                }
+                break;
             case APP_CMD_TERM_WINDOW:
                 if (surfaceLost) {
                     surfaceLost();
@@ -119,6 +126,7 @@ Platform::WindowHandle Platform::createWindow(const WindowDesc&) {
 }
 
 void Platform::destroyWindow(WindowHandle) {
+    m_impl->surfaceCreated = nullptr;
     m_impl->surfaceLost = nullptr;
 }
 
@@ -139,7 +147,19 @@ Extent Platform::framebufferSize(WindowHandle) const {
 }
 
 NativeWindow Platform::nativeWindow(WindowHandle) const {
-    return { .window = m_impl->paused ? nullptr : m_impl->app->window };
+    return { .window = m_impl->app->window };
+}
+
+bool Platform::hasSurface(WindowHandle) const {
+    return m_impl->app->window != nullptr;
+}
+
+bool Platform::isSuspended(WindowHandle) const {
+    return m_impl->paused;
+}
+
+void Platform::setSurfaceCreatedCallback(WindowHandle, std::function<void()> callback) {
+    m_impl->surfaceCreated = std::move(callback);
 }
 
 void Platform::setSurfaceLostCallback(WindowHandle, std::function<void()> callback) {
