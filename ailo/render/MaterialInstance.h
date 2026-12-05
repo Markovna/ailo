@@ -54,17 +54,18 @@ public:
     // Writes consecutive elements of an array parameter, starting at firstElement.
     template<UniformValue T>
     void setParameter(std::string_view name, std::span<const T> values, uint32_t firstElement = 0) {
-        std::vector<uint32_t> words;
-        for (const T& value : values) {
-            appendWords(value, words);
+        const auto* p = resolveUniform(name, UniformTraits<T>::type, firstElement, uint32_t(values.size()));
+        if (!p) return;
+        for (uint32_t e = 0; e < values.size(); e++) {
+            std::array<uint32_t, kMaxElementWords> words;
+            const uint32_t count = toWords(values[e], words.data());
+            writeElement(*p, firstElement + e, std::span<const uint32_t>(words.data(), count));
         }
-        setUniform(name, UniformTraits<T>::type, words, firstElement);
     }
 
+    // words holds componentCount(type) words per element, tightly packed; matrices are column-major.
     void setParameter(std::string_view name, material::ParameterType type, std::span<const uint32_t> words,
-                      uint32_t firstElement = 0) {
-        setUniform(name, type, words, firstElement);
-    }
+                      uint32_t firstElement = 0);
 
     void setMaskThreshold(float threshold);
 
@@ -89,20 +90,27 @@ private:
     bool isTextureAssigned(uint32_t binding) const;
     void setTextureAssigned(uint32_t binding, bool assigned);
 
+    static constexpr uint32_t kMaxElementWords = 16;
+
+    // Writes value's components as 32-bit words (matrices column by column) and returns how many.
     template<typename T>
-    static void appendWords(const T& value, std::vector<uint32_t>& out) {
+    static uint32_t toWords(const T& value, uint32_t* out) {
         if constexpr (std::is_same_v<T, bool>) {
-            out.push_back(value ? 1u : 0u);
+            *out = value ? 1u : 0u;
+            return 1;
         } else if constexpr (std::is_arithmetic_v<T>) {
-            out.push_back(std::bit_cast<uint32_t>(value));
-        } else if constexpr (requires { value[0][0]; }) {
-            for (glm::length_t c = 0; c < T::length(); c++) appendWords(value[c], out);
+            *out = std::bit_cast<uint32_t>(value);
+            return 1;
         } else {
-            for (glm::length_t i = 0; i < T::length(); i++) appendWords(value[i], out);
+            uint32_t count = 0;
+            for (glm::length_t i = 0; i < T::length(); i++) count += toWords(value[i], out + count);
+            return count;
         }
     }
 
-    void setUniform(std::string_view name, material::ParameterType type, std::span<const uint32_t> words, uint32_t firstElement);
+    const material::MaterialParameter* resolveUniform(std::string_view name, material::ParameterType type,
+                                                      uint32_t firstElement, uint32_t elementCount) const;
+    void writeElement(const material::MaterialParameter& p, uint32_t element, std::span<const uint32_t> words);
 
     AssetPtr<Material> m_material;
     std::vector<uint8_t> m_uniforms;

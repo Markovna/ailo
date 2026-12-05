@@ -108,37 +108,51 @@ void MaterialInstance::setParameter(std::string_view name, Shared<gpu::Texture> 
     setTextureAssigned(slot->binding, true);
 }
 
-void MaterialInstance::setUniform(std::string_view name, material::ParameterType type, std::span<const uint32_t> words, uint32_t firstElement) {
+void MaterialInstance::setParameter(std::string_view name, material::ParameterType type, std::span<const uint32_t> words,
+                                    uint32_t firstElement) {
+    const uint32_t components = material::componentCount(type);
+    if (components == 0) {
+        log::error("Material '{}': '{}' is set with non-uniform type {}", m_material->getName(), name, material::toString(type));
+        return;
+    }
+    const uint32_t elements = uint32_t(words.size()) / components;
+    const auto* p = resolveUniform(name, type, firstElement, elements);
+    if (!p) return;
+    for (uint32_t e = 0; e < elements; e++) {
+        writeElement(*p, firstElement + e, words.subspan(e * components, components));
+    }
+}
+
+const material::MaterialParameter* MaterialInstance::resolveUniform(std::string_view name, material::ParameterType type,
+                                                                    uint32_t firstElement, uint32_t elementCount) const {
     const auto* p = m_material->findParameter(name);
     if (!p || material::isSampler(p->type)) {
         log::error("Material '{}' has no uniform parameter '{}'", m_material->getName(), name);
-        return;
+        return nullptr;
     }
     if (p->type != type) {
         log::error("Material '{}': parameter '{}' is {}, not {}", m_material->getName(), name,
                    material::toString(p->type), material::toString(type));
-        return;
+        return nullptr;
     }
-
-    const uint32_t components = material::componentCount(type);
-    const uint32_t elements = uint32_t(words.size()) / components;
     const uint32_t arraySize = std::max(p->arraySize, 1u);
-    if (firstElement + elements > arraySize) {
+    if (firstElement + elementCount > arraySize) {
         log::error("Material '{}': writing elements [{}, {}) of '{}', which has {}", m_material->getName(),
-                   firstElement, firstElement + elements, name, arraySize);
-        return;
+                   firstElement, firstElement + elementCount, name, arraySize);
+        return nullptr;
     }
+    return p;
+}
 
+void MaterialInstance::writeElement(const material::MaterialParameter& p, uint32_t element, std::span<const uint32_t> words) {
     // std140: array elements are 16-byte aligned, and so are matrix columns.
-    const uint32_t stride = p->size / arraySize;
-    const bool matrix = type == material::ParameterType::Float3x3 || type == material::ParameterType::Float4x4;
-    const uint32_t rows = type == material::ParameterType::Float3x3 ? 3 : type == material::ParameterType::Float4x4 ? 4 : components;
-
-    for (uint32_t e = 0; e < elements; e++) {
-        for (uint32_t i = 0; i < components; i++) {
-            const uint32_t offset = p->offset + (firstElement + e) * stride + (matrix ? (i / rows) * 16 + (i % rows) * 4 : i * 4);
-            std::memcpy(m_uniforms.data() + offset, &words[e * components + i], sizeof(uint32_t));
-        }
+    const uint32_t stride = p.size / std::max(p.arraySize, 1u);
+    const uint32_t rows = p.type == material::ParameterType::Float3x3 ? 3
+                        : p.type == material::ParameterType::Float4x4 ? 4
+                        : uint32_t(words.size());
+    uint8_t* base = m_uniforms.data() + p.offset + element * stride;
+    for (uint32_t i = 0; i < words.size(); i++) {
+        std::memcpy(base + (i / rows) * 16 + (i % rows) * 4, &words[i], sizeof(uint32_t));
     }
     m_uniformsDirty = true;
 }
