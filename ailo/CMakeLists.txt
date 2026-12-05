@@ -291,6 +291,7 @@ embed_resources(ailo PACKAGE shaders FILES ${BUILTIN_SHADERS})
 # Built-in assets, read by the "engine" source that AssetPlugin registers ("engine:/materials/lit.mat").
 embed_assets(ailo PACKAGE materials ROOT ${CMAKE_SOURCE_DIR}/assets FILES
         materials/lit.mat
+        materials/lit_double_sided.mat
         materials/lit_masked.mat
         materials/lit_transparent.mat
         materials/skybox.mat

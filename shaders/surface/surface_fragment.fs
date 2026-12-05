@@ -1,4 +1,5 @@
 // MATERIAL_HAS_NORMAL: defined by matc when the material writes material.normal.
+// MATERIAL_HAS_DOUBLE_SIDED_CAPABILITY: defined by matc for doubleSided materials; back faces flip the tangent frame.
 
 #include "common_math.glsl"
 #include "common_brdf.glsl"
@@ -30,7 +31,11 @@ vec3 getWorldPosition() {
 }
 
 vec3 getWorldGeometricNormal() {
+#if defined(MATERIAL_HAS_DOUBLE_SIDED_CAPABILITY)
+    return normalize(gl_FrontFacing ? fragNormalWorld : -fragNormalWorld);
+#else
     return normalize(fragNormalWorld);
+#endif
 }
 
 // A tangent-space normal from a normal map texel. texc stores normal maps as x, y in RG (BC5 has no blue channel),
@@ -100,6 +105,10 @@ void computeShadingParams() {
     vec3 b = cross(n, t) * sign(fragTangentWorld.w);
 
     shading_tangentToWorld = mat3(t, b, n);
+#if defined(MATERIAL_HAS_DOUBLE_SIDED_CAPABILITY)
+    // Negating the whole frame (as Filament does) flips the normal-mapped normal too, not just the geometric one.
+    if (!gl_FrontFacing) shading_tangentToWorld = -shading_tangentToWorld;
+#endif
 
     vec3 sv = view.projection[2].w != 0.0 ? // is perspective projection?
             (view.viewInverse[3].xyz - fragPosWorld) : view.viewInverse[2].xyz;

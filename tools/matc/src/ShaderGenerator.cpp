@@ -159,6 +159,7 @@ std::string generateShader(const MaterialDefinition& def, ShaderStage stage, Var
     define(out, "MATERIAL_HAS_CLIP_POSITION", def.hasClipPosition);
     define(out, "MATERIAL_HAS_NORMAL", def.hasNormal);
     define(out, "MATERIAL_HAS_CUSTOM_SURFACE_SHADING", def.customSurfaceShading);
+    define(out, "MATERIAL_HAS_DOUBLE_SIDED_CAPABILITY", pkg.raster.doubleSided);
     defineVariables(out, pkg);
     out << "\n";
 

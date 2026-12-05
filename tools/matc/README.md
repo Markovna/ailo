@@ -63,7 +63,7 @@ The `material` block is strict JSON (quoted keys and strings); `//` and
 | `culling` | `none`, `front`, `back`, `frontAndBack` | `back` |
 | `colorWrite`, `depthWrite`, `depthCulling` | bool (`depthCulling: false` disables the depth test) | `true`; `depthWrite` is `false` for blended materials |
 | `depthFunc` | `never`, `less`, `equal`, `lessEqual`, `greater`, `notEqual`, `greaterEqual`, `always` | `less` |
-| `doubleSided` | bool | `false` |
+| `doubleSided` | bool: no culling, and back faces flip their normal and tangent frame for lighting (`MATERIAL_HAS_DOUBLE_SIDED_CAPABILITY`) | `false` |
 | `variantFilter` | `skinning`, `shadowReceiver`: variants the material never needs | none |
 | `customSurfaceShading` | bool, `lit` only: the fragment block provides `surfaceShading()` (see below) | `false` |
 | `maskThreshold` | number in [0, 1], `masked` only: fragments with a lower alpha are discarded | `0.4` |
