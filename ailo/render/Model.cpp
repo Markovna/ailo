@@ -155,6 +155,9 @@ void ModelLoader::load(const std::string& key, std::span<const uint8_t> bytes, L
             }
             instance->setParameter(p.name, resolveTexture(p.texture));
         }
+        if (src.alphaCutoff && material->getBlendingMode() == material::BlendingMode::Masked) {
+            instance->setMaskThreshold(*src.alphaCutoff);
+        }
         materials.push_back(std::move(instance));
     }
 

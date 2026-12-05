@@ -172,6 +172,9 @@ std::string ModelPackage::validate() const {
         const auto& material = materials[i];
         const std::string what = "material " + std::to_string(i) + " (" + material.name + ")";
         if (material.material.empty()) return what + " names no material";
+        if (material.alphaCutoff && !(*material.alphaCutoff >= 0.0f && *material.alphaCutoff <= 1.0f)) {
+            return what + " alpha cutoff " + std::to_string(*material.alphaCutoff) + " is outside [0, 1]";
+        }
         for (const auto& p : material.floats) {
             if (p.components < 1 || p.components > 4) {
                 return what + " parameter " + p.name + " has " + std::to_string(p.components) + " components";
@@ -299,6 +302,8 @@ std::vector<uint8_t> ModelPackage::serialize() const {
             w.string(p.name);
             writeTextureRef(w, p.texture);
         }
+        w.u8(material.alphaCutoff ? 1 : 0);
+        if (material.alphaCutoff) w.f32(*material.alphaCutoff);
         w.endChunk();
     }
 
@@ -435,6 +440,7 @@ std::optional<ModelPackage> ModelPackage::deserialize(std::span<const uint8_t> d
                     p.texture = readTextureRef(r);
                     return p;
                 });
+                if (c.u8()) material.alphaCutoff = c.f32();
                 break;
             }
 

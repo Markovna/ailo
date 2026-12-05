@@ -16,7 +16,7 @@
 namespace ailo::model {
 
 // Bump whenever the binary layout or the meaning of any field changes; packages with another version are rejected.
-static constexpr uint32_t kModelPackageVersion = 5;
+static constexpr uint32_t kModelPackageVersion = 6;
 
 static constexpr uint32_t kMaxSkinBones = 256;
 
@@ -86,6 +86,7 @@ struct Material {
     std::string material;               // relative to the model, or a key with a source (engine:/...)
     std::vector<FloatParameter> floats;
     std::vector<TextureParameter> textures;
+    std::optional<float> alphaCutoff;
 };
 
 struct Instance {

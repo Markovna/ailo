@@ -60,6 +60,7 @@ ModelPackage makePackage() {
     lit.textures.push_back({ "baseColorMap", { TextureSource::Uri, "textures/stone.png", 0 } });
     lit.textures.push_back({ "normalMap", { TextureSource::Embedded, "", 0 } });
     lit.textures.push_back({ "metallicRoughnessMap", { TextureSource::Key, "builtin://textures/white", 0 } });
+    lit.alphaCutoff = 0.25f;
 
     Material& skin = pkg.materials.emplace_back();
     skin.name = "Skin";
@@ -121,6 +122,9 @@ void testRoundTrip() {
     CHECK(lit.floats[0].name == "baseColorFactor" && lit.floats[0].components == 4);
     CHECK_EQ(lit.floats[0].value[1], 0.25f);
     CHECK(lit.floats[1].components == 1 && lit.floats[1].value[0] == 0.75f);
+    REQUIRE(lit.alphaCutoff.has_value());
+    CHECK_EQ(*lit.alphaCutoff, 0.25f);
+    CHECK(!out->materials[1].alphaCutoff);
     REQUIRE_EQ(lit.textures.size(), 3);
     CHECK(lit.textures[0].texture.source == TextureSource::Uri && lit.textures[0].texture.path == "textures/stone.png");
     CHECK(lit.textures[1].texture.source == TextureSource::Embedded && lit.textures[1].texture.embeddedIndex == 0);

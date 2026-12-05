@@ -1,6 +1,7 @@
 #include "ModelCompiler.h"
 
 #include <assimp/DefaultIOSystem.h>
+#include <assimp/GltfMaterial.h>
 #include <assimp/Importer.hpp>
 #include <assimp/material.h>
 #include <assimp/postprocess.h>
@@ -247,6 +248,13 @@ private:
                 }
             } else if (!metallicRoughness) {
                 material.textures.push_back({ "metallicRoughnessMap", { TextureSource::Key, kDefaultMetallicRoughness, 0 } });
+            }
+
+            aiString alphaMode;
+            if (mat->Get(AI_MATKEY_GLTF_ALPHAMODE, alphaMode) == AI_SUCCESS && std::strcmp(alphaMode.C_Str(), "MASK") == 0) {
+                float cutoff = 0.5f;    // glTF's default
+                mat->Get(AI_MATKEY_GLTF_ALPHACUTOFF, cutoff);
+                material.alphaCutoff = cutoff;
             }
         }
 

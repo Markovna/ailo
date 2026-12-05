@@ -64,6 +64,10 @@ or not the material declares them:
 | `occlusionStrength`    | The glTF occlusion strength, only when it isn't 1. |
 | `emissiveFactor`       | The emissive color times the `KHR_materials_emissive_strength` strength, only when it isn't black. |
 
+A glTF material with `alphaMode: MASK` also stores its `alphaCutoff` (0.5 when the source leaves it out). It isn't a
+parameter: the runtime applies it as the instance's mask threshold (`MaterialInstance::setMaskThreshold`), and only when
+the material is `masked` (`tools/matc/README.md`), such as `engine:/materials/lit_masked.mat`. Other materials ignore it.
+
 ## Textures
 
 - **Unnamed** texture slots (some exporters write a slot with an empty file name) are skipped.

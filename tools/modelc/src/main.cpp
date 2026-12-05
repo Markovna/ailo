@@ -96,6 +96,7 @@ int dump(const fs::path& path) {
             if (p.texture.source == TextureSource::Embedded) std::cout << p.texture.embeddedIndex << "\n";
             else std::cout << p.texture.path << "\n";
         }
+        if (material.alphaCutoff) std::cout << "      alpha cutoff = " << *material.alphaCutoff << "\n";
     }
 
     std::cout << "instances: " << pkg->instances.size() << "\n";
