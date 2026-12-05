@@ -11,6 +11,7 @@ namespace ailo {
 
 namespace materials {
 constexpr auto kLit = "engine:/materials/lit.mat";
+constexpr auto kLitMasked = "engine:/materials/lit_masked.mat";
 constexpr auto kLitTransparent = "engine:/materials/lit_transparent.mat";
 constexpr auto kSkybox = "engine:/materials/skybox.mat";
 constexpr auto kTonemap = "engine:/materials/tonemap.mat";

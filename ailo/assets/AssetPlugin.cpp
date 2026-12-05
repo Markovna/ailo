@@ -28,6 +28,7 @@ void AssetPlugin::build(App& app) {
     auto& server = app.insertResource<AssetServer>(createDefaultReader(root));
     server.registerReader("engine", std::make_unique<MemoryAssetReader>(MemoryAssetReader {
         { "materials/lit.mat", embedded::materials::kMaterialsLit },
+        { "materials/lit_masked.mat", embedded::materials::kMaterialsLitMasked },
         { "materials/lit_transparent.mat", embedded::materials::kMaterialsLitTransparent },
         { "materials/skybox.mat", embedded::materials::kMaterialsSkybox },
         { "materials/tonemap.mat", embedded::materials::kMaterialsTonemap },

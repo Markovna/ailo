@@ -2,9 +2,9 @@
     "source": "Sponza.gltf",
     "material": "engine:/materials/lit.mat",
     "materials": {
-        "Vines": "engine:/materials/lit_transparent.mat",
-        "Plants": "engine:/materials/lit_transparent.mat",
-        "Chain": "engine:/materials/lit_transparent.mat"
+        "Vines": "engine:/materials/lit_masked.mat",
+        "Plants": "engine:/materials/lit_masked.mat",
+        "Chain": "engine:/materials/lit_masked.mat"
     },
     "textures": {
         "10381718147657362067.jpg": "10381718147657362067.jpg.tex",
