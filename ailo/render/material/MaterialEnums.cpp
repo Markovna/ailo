@@ -24,6 +24,7 @@ std::string_view toString(BlendingMode v) {
         case BlendingMode::Transparent: return "transparent";
         case BlendingMode::Fade:        return "fade";
         case BlendingMode::Add:         return "add";
+        case BlendingMode::Masked:      return "masked";
     }
     return "?";
 }

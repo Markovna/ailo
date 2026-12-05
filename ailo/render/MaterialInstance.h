@@ -66,6 +66,8 @@ public:
         setUniform(name, type, words, firstElement);
     }
 
+    void setMaskThreshold(float threshold);
+
     void copyParametersFrom(const MaterialInstance& other);
 
     // Uploads changed parameters. Call while recording a frame, before drawing with the instance.

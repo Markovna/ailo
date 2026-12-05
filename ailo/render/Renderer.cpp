@@ -48,15 +48,22 @@ static constexpr uint32_t visibleInCascade(uint32_t cascade) {
   return 1u << (cascade + 1);
 }
 
+static constexpr uint64_t kSortKeyMasked = 1ull << 62;
 static constexpr uint64_t kSortKeyBlended = 1ull << 63;
 
-static uint64_t makeSortKey(bool blended, float viewDepth) {
+static uint64_t makeSortKey(material::BlendingMode blending, float viewDepth) {
   const uint32_t depthBits = std::bit_cast<uint32_t>(std::max(viewDepth, 0.0f));
-  return blended ? kSortKeyBlended | (UINT32_MAX - depthBits) : depthBits;
+  if (material::isBlended(blending)) return kSortKeyBlended | (UINT32_MAX - depthBits);
+  if (blending == material::BlendingMode::Masked) return kSortKeyMasked | depthBits;
+  return depthBits;
 }
 
 static bool isBlendedSortKey(uint64_t key) {
   return key & kSortKeyBlended;
+}
+
+static bool isMaskedSortKey(uint64_t key) {
+  return key & kSortKeyMasked;
 }
 
 static glm::vec2 getSpotLightScaleOffset(float inner, float outer) {
@@ -209,6 +216,11 @@ void Renderer::shadowPass() {
         renderData.objectDescriptorSet,
         std::to_underlying(DescriptorSetBindingPoints::PER_RENDERABLE),
         { renderData.objectBufferOffset, 0 });
+
+      // The alpha test reads the material's textures and threshold
+      if (isMaskedSortKey(renderData.sortKey)) {
+        renderData.materialInstance->bind(*backend);
+      }
 
       backend->bindIndexBuffer(renderData.indexBuffer, renderData.indexType);
       backend->bindVertexBuffer(renderData.vertexBuffer);
@@ -554,7 +566,7 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
       entry.indexCount = indexCount;
       entry.indexOffset = indexOffset;
       entry.visibility = visibility;
-      entry.sortKey = makeSortKey(material.isBlended(), viewDepth);
+      entry.sortKey = makeSortKey(material.getBlendingMode(), viewDepth);
     }
 
     objectIndex++;

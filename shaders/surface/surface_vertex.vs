@@ -24,7 +24,7 @@ layout(location = 5) in ivec4 inBoneIndices;
 layout(location = 6) in vec4 inBoneWeights;
 #endif
 
-#if !defined(VARIANT_DEPTH)
+#if !defined(VARIANT_DEPTH) || defined(BLEND_MODE_MASKED)
 #define VARYING out
 #include "surface/surface_varyings.glsl"
 #endif

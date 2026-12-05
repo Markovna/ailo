@@ -58,7 +58,7 @@ The `material` block is strict JSON (quoted keys and strings); `//` and
 | `parameters` | array, see below | none |
 | `requires` | `color`, `uv0`, `tangents`, `normal` (position is always available; `lit` and `tangents` imply `normal`) | none |
 | `variables` | up to 4 names of custom `vec4` interpolants | none |
-| `blending` | `opaque`, `transparent`, `fade`, `add` (see [Blending](#blending)) | `opaque` |
+| `blending` | `opaque`, `transparent`, `fade`, `add`, `masked` (see [Blending](#blending)) | `opaque` |
 | `vertexDomain` | `object` | `object` |
 | `culling` | `none`, `front`, `back`, `frontAndBack` | `back` |
 | `colorWrite`, `depthWrite`, `depthCulling` | bool (`depthCulling: false` disables the depth test) | `true`; `depthWrite` is `false` for blended materials |
@@ -66,6 +66,7 @@ The `material` block is strict JSON (quoted keys and strings); `//` and
 | `doubleSided` | bool | `false` |
 | `variantFilter` | `skinning`, `shadowReceiver`: variants the material never needs | none |
 | `customSurfaceShading` | bool, `lit` only: the fragment block provides `surfaceShading()` (see below) | `false` |
+| `maskThreshold` | number in [0, 1], `masked` only: fragments with a lower alpha are discarded | `0.4` |
 
 ### Parameters
 
@@ -81,9 +82,10 @@ The `material` block is strict JSON (quoted keys and strings); `//` and
 - `hasTexture(<sampler name>)` is true once a texture has been assigned to that sampler, from a material instance,
   a model or code. It is false while the default texture is bound, so the shader can skip the sample:
   `if (hasTexture(occlusionMap)) { ... }`. The value is the same for the whole draw. matc implements it with a
-  hidden `uint _samplerMask` appended to `MaterialParams` (one bit per sampler, so at most 32 samplers).
-  Material instances can't set it.
-- Names starting with `_` are reserved for matc.
+  `uint _samplerMask` that matc appends to `MaterialParams` (one bit per sampler, so at most 32 samplers).
+  A `.matinst` can set it in `parameters` like any other uniform: its value is the starting mask, and the
+  textures assigned after it add their bits.
+- Names starting with `_` are reserved for the parameters matc adds; a material can't declare them.
 
 ### Shader code
 
@@ -118,9 +120,15 @@ Errors in the material's code are reported against the `.mat` file and line.
 | `transparent` | Source-over with premultiplied alpha. Alpha scales the diffuse light only, so specular highlights, reflections and `emissive` stay at full strength (glass, plastic). |
 | `fade` | Source-over. Alpha scales the whole color, specular and `emissive` included (fading an object out). |
 | `add` | Adds the color, premultiplied like `transparent`, to what is behind (fire, glows). |
+| `masked` | Opaque with an alpha test: fragments whose alpha is below `maskThreshold` are discarded, the rest are drawn opaque (foliage, fences, chains). |
 
 The renderer draws blended materials after the opaque ones and the sky, sorted back to front by object, and they
 cast no shadows. They still receive shadows and lights.
+
+Masked materials write depth and are drawn with the opaque ones (after them, since `discard` turns off early depth
+testing). Their depth variant runs `material()` for the alpha test, so their shadows have the same holes. matc adds
+a `float _maskThreshold` to `MaterialParams` for the threshold, which `getMaskThreshold()` returns, and instances
+can override it (`MaterialInstance::setMaskThreshold`, or `_maskThreshold` in a `.matinst`'s `parameters`).
 
 ### Custom surface shading
 
@@ -179,7 +187,7 @@ matc compiles every variant that `variantFilter` doesn't exclude; the material's
 |---|---|---|
 | `SKINNING` | GPU skinning | vertex |
 | `SHADOWS` | receives shadows (`lit` only) | fragment |
-| `DEPTH_ONLY` | depth only (no color output); doesn't run `material()`, nor `materialVertex()` unless it writes `clipPosition` | both |
+| `DEPTH_ONLY` | depth only (no color output); doesn't run `material()`, nor `materialVertex()` unless it writes `clipPosition`, except for `masked` materials, which run both for the alpha test | both |
 
 Identical SPIR-V is stored once in the package.
 

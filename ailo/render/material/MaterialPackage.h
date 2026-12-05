@@ -25,6 +25,11 @@ static constexpr uint32_t kFirstSamplerBinding = 1;
 static constexpr std::string_view kSamplerMaskParameter = "_samplerMask";
 static constexpr uint32_t kMaxSamplers = 32;
 
+// Float parameter matc adds to masked materials: fragments with alpha below it are discarded. Its default is the
+// material's maskThreshold; MaterialInstance::setMaskThreshold changes it per instance.
+static constexpr std::string_view kMaskThresholdParameter = "_maskThreshold";
+static constexpr float kDefaultMaskThreshold = 0.4f;
+
 static constexpr uint32_t kMaxVariables = 4;
 
 struct RasterState {

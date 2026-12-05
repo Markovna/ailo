@@ -139,8 +139,10 @@ std::string generateShader(const MaterialDefinition& def, ShaderStage stage, Var
     define(out, "VARIANT_HAS_SKINNING", vertex && variant.hasSkinning());
     define(out, "VARIANT_HAS_SHADOWING", !vertex && variant.isShadowReceiver());
     define(out, "VARIANT_DEPTH", variant.isDepth());
-    // Depth variants skip materialVertex() unless the material moves its vertices.
-    const bool optimizedDepth = vertex && variant.isDepth() && !def.hasClipPosition;
+    const bool masked = pkg.blending == BlendingMode::Masked;
+    // Depth variants skip materialVertex() unless the material moves its vertices, or needs its varyings for the
+    // alpha test.
+    const bool optimizedDepth = vertex && variant.isDepth() && !def.hasClipPosition && !masked;
     define(out, "USE_OPTIMIZED_DEPTH_VERTEX_SHADER", optimizedDepth);
 
     define(out, "SHADING_MODEL_LIT", pkg.shadingModel == ShadingModel::Lit);
@@ -149,6 +151,7 @@ std::string generateShader(const MaterialDefinition& def, ShaderStage stage, Var
     define(out, "BLEND_MODE_TRANSPARENT", pkg.blending == BlendingMode::Transparent);
     define(out, "BLEND_MODE_FADE", pkg.blending == BlendingMode::Fade);
     define(out, "BLEND_MODE_ADD", pkg.blending == BlendingMode::Add);
+    define(out, "BLEND_MODE_MASKED", masked);
     define(out, "HAS_ATTRIBUTE_COLOR", pkg.requiredAttributes & uint8_t(VertexAttribute::Color));
     define(out, "HAS_ATTRIBUTE_UV0", pkg.requiredAttributes & uint8_t(VertexAttribute::UV0));
     define(out, "HAS_ATTRIBUTE_TANGENTS", pkg.requiredAttributes & uint8_t(VertexAttribute::Tangents));
@@ -174,6 +177,11 @@ std::string generateShader(const MaterialDefinition& def, ShaderStage stage, Var
         }
         out << "#include \"surface/surface_main.vs\"\n";
     } else if (variant.isDepth()) {
+        if (masked) {
+            out << "#include \"surface/surface_fragment.fs\"\n";
+            lineDirective(out, def.fragment.line, sourceName);
+            out << def.fragment.code << "\n";
+        }
         out << "#include \"surface/surface_depth_main.fs\"\n";
     } else {
         out << "#include \"surface/surface_fragment.fs\"\n";

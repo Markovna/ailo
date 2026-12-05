@@ -7,7 +7,15 @@
 #define VARYING in
 #include "surface/surface_varyings.glsl"
 
+#if !defined(VARIANT_DEPTH)
 layout(location = 0) out vec4 outColor;
+#endif
+
+#if defined(BLEND_MODE_MASKED)
+float getMaskThreshold() {
+    return materialParams._maskThreshold;
+}
+#endif
 
 vec2 getUV0() {
     return fragUV;

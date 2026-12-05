@@ -6,7 +6,7 @@ void main() {
     initMaterialVertex(material);
     materialVertex(material);
 
-#if !defined(VARIANT_DEPTH)
+#if !defined(VARIANT_DEPTH) || defined(BLEND_MODE_MASKED)
     fragPosWorld = material.worldPosition.xyz;
     fragNormalWorld = material.worldNormal;
     fragTangentWorld = vertex_worldTangent;

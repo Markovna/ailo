@@ -143,6 +143,10 @@ void MaterialInstance::setUniform(std::string_view name, material::ParameterType
     m_uniformsDirty = true;
 }
 
+void MaterialInstance::setMaskThreshold(float threshold) {
+    setParameter(material::kMaskThresholdParameter, threshold);
+}
+
 void MaterialInstance::copyParametersFrom(const MaterialInstance& other) {
     for (const auto& p : m_material->getPackage().parameters) {
         const auto* source = other.m_material->findParameter(p.name);

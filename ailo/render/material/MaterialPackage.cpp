@@ -127,7 +127,7 @@ std::optional<MaterialPackage> MaterialPackage::deserialize(std::span<const uint
                 pkg.name = c.string();
                 pkg.domain = c.enumeration(MaterialDomain::PostProcess);
                 pkg.shadingModel = c.enumeration(ShadingModel::Unlit);
-                pkg.blending = c.enumeration(BlendingMode::Add);
+                pkg.blending = c.enumeration(BlendingMode::Masked);
                 pkg.vertexDomain = c.enumeration(VertexDomain::Object);
                 pkg.raster.culling = c.enumeration(CullingMode::FrontAndBack);
                 pkg.raster.colorWrite = c.boolean();

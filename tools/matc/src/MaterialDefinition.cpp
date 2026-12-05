@@ -319,6 +319,31 @@ void parseParameters(const json::Value& value, MaterialPackage& pkg) {
     pkg.uniformBlockSize = alignUp(uniformOffset, 16);
 }
 
+void appendMaskThreshold(MaterialPackage& pkg, const json::Value* value) {
+    uint32_t end = 0;
+    for (const auto& p : pkg.parameters) {
+        if (!isSampler(p.type)) end = std::max(end, p.offset + p.size);
+    }
+
+    MaterialParameter threshold;
+    threshold.name = kMaskThresholdParameter;
+    threshold.type = ParameterType::Float;
+    threshold.offset = alignUp(end, std140Alignment(threshold.type));
+    threshold.size = std140Size(threshold.type);
+    threshold.defaultValue.assign(threshold.size, 0);
+
+    float defaultValue = kDefaultMaskThreshold;
+    if (value) {
+        if (!value->isNumber()) fail(value->line, std::string("\"maskThreshold\" must be a number, got ") + value->typeName());
+        defaultValue = float(value->asNumber());
+        if (defaultValue < 0.0f || defaultValue > 1.0f) fail(value->line, "\"maskThreshold\" must be between 0 and 1");
+    }
+    std::memcpy(threshold.defaultValue.data(), &defaultValue, sizeof(defaultValue));
+
+    pkg.uniformBlockSize = alignUp(threshold.offset + threshold.size, 16);
+    pkg.parameters.push_back(std::move(threshold));
+}
+
 constexpr std::pair<std::string_view, MaterialDomain> kDomains[] = {
     { "surface", MaterialDomain::Surface },
     { "postprocess", MaterialDomain::PostProcess },
@@ -327,7 +352,7 @@ constexpr std::pair<std::string_view, MaterialDomain> kDomains[] = {
 // Postprocess materials draw a full-screen triangle with fixed raster state and no surface variants.
 constexpr std::string_view kSurfaceOnlyProperties[] = {
     "shadingModel", "requires", "blending", "vertexDomain", "culling", "colorWrite", "depthWrite",
-    "depthCulling", "depthFunc", "doubleSided", "customSurfaceShading", "variantFilter",
+    "depthCulling", "depthFunc", "doubleSided", "customSurfaceShading", "variantFilter", "maskThreshold",
 };
 
 constexpr std::pair<std::string_view, ShadingModel> kShadingModels[] = {
@@ -340,6 +365,7 @@ constexpr std::pair<std::string_view, BlendingMode> kBlendingModes[] = {
     { "transparent", BlendingMode::Transparent },
     { "fade", BlendingMode::Fade },
     { "add", BlendingMode::Add },
+    { "masked", BlendingMode::Masked },
 };
 
 constexpr std::pair<std::string_view, VertexDomain> kVertexDomains[] = {
@@ -391,6 +417,7 @@ void parseMaterialBlock(const Block& block, MaterialDefinition& def) {
     const bool postProcess = pkg.domain == MaterialDomain::PostProcess;
 
     bool depthWriteSet = false;
+    const json::Value* maskThreshold = nullptr;
     for (const auto& [key, v] : root.asObject()) {
         if (postProcess && std::ranges::contains(kSurfaceOnlyProperties, key)) {
             fail(v.line, "\"" + key + "\" is not supported by postprocess materials");
@@ -427,6 +454,7 @@ void parseMaterialBlock(const Block& block, MaterialDefinition& def) {
         else if (key == "depthCulling") pkg.raster.depthCulling = getBool(v, "depthCulling");
         else if (key == "depthFunc") pkg.raster.depthFunc = getEnum(v, "depthFunc", kDepthFuncs);
         else if (key == "doubleSided") pkg.raster.doubleSided = getBool(v, "doubleSided");
+        else if (key == "maskThreshold") maskThreshold = &v;
         else if (key == "customSurfaceShading") {
             def.customSurfaceShading = getBool(v, "customSurfaceShading");
             def.customSurfaceShadingLine = v.line;
@@ -457,6 +485,13 @@ void parseMaterialBlock(const Block& block, MaterialDefinition& def) {
 
     if (isBlended(pkg.blending) && !depthWriteSet) {
         pkg.raster.depthWrite = false;
+    }
+
+    if (maskThreshold && pkg.blending != BlendingMode::Masked) {
+        fail(maskThreshold->line, "\"maskThreshold\" requires \"blending\": \"masked\"");
+    }
+    if (pkg.blending == BlendingMode::Masked) {
+        appendMaskThreshold(pkg, maskThreshold);
     }
 
     // Lighting variants make no sense for unlit materials.

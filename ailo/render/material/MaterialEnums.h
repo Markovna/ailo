@@ -22,10 +22,11 @@ enum class BlendingMode : uint8_t {
     Transparent,    // premultiplied source-over; alpha scales diffuse only, specular and emissive stay
     Fade,           // source-over; alpha scales the whole color
     Add,
+    Masked,
 };
 
 constexpr bool isBlended(BlendingMode mode) {
-    return mode != BlendingMode::Opaque;
+    return mode != BlendingMode::Opaque && mode != BlendingMode::Masked;
 }
 
 enum class VertexDomain : uint8_t {
