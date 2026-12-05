@@ -4,15 +4,14 @@ ailo is a game engine with physically based renderer written in C++23 on Vulkan.
 
 ## Features
 
-- **Rendering**: metallic/roughness PBR with normal maps, image-based lighting (prefiltered radiance cubemap and spherical-harmonics irradiance) and HDR tonemapping.
-- **Lights and shadows**: one directional light with cascaded shadow maps, plus dynamic point and spot lights.
+- **Rendering**: Forward+ renderer with metallic/roughness PBR and image-based lighting (prefiltered radiance cubemap and spherical-harmonics irradiance). 
+- **Lights and shadows**: one directional light with cascaded shadow maps filtered with PCF.
 - **Materials**: material files declare parameters, render state and shading functions, and are compiled offline into packages holding every shader variant (skinning, shadows, depth-only).
 - **Offline asset pipeline**: a Ninja-driven build compiles textures (BC-compressed with full mip chains), models (vertex-cache and overdraw optimized), image-based lighting and materials. Custom tools can be added for new asset types.
 - **Assets at runtime**: ref-counted asset handles, loaders picked by file extension, and multiple asset sources (files on disk, embedded memory).
 - **ECS and app framework**: EnTT scene, typed resources, systems scheduled in stages (including a fixed-step update), and a transform hierarchy.
 - **Animation**: skeletal skinning and an animation graph with nested state machines, crossfades, 1D blend spaces and sync markers.
 - **Physics**: Jolt Physics integration with static, kinematic and dynamic bodies and interpolated rendering.
-- **Tooling**: Dear ImGui overlay.
 
 ## Supported platforms
 
