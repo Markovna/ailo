@@ -9,6 +9,7 @@
 
 #include <glm/glm.hpp>
 
+#include "DescriptorSet.h"
 #include "Material.h"
 #include "Texture.h"
 
@@ -83,7 +84,6 @@ private:
         uint32_t binding;
         std::variant<AssetPtr<Texture>, Shared<gpu::Texture>> texture;
         SamplerParams params = kMaterialDefaultTextureSampler;
-        bool dirty = true;
     };
 
     Sampler* findSampler(std::string_view name);
@@ -118,7 +118,7 @@ private:
     std::optional<uint32_t> m_samplerMaskOffset;
     Unique<gpu::Buffer> m_uniformBuffer;
     std::vector<Sampler> m_samplers;
-    Unique<gpu::DescriptorSet> m_descriptorSet;
+    DescriptorSet m_descriptorSet;
 };
 
 // Reads a material instance package that matc compiled from a .matinst file. Its material and textures are

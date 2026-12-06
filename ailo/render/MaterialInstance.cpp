@@ -33,7 +33,7 @@ MaterialInstance::MaterialInstance(RenderAPI* renderApi, AssetServer& server, As
     const auto& package = m_material->getPackage();
 
     if (auto layout = m_material->getDescriptorSetLayout()) {
-        m_descriptorSet = renderApi->createDescriptorSet(layout);
+        m_descriptorSet = DescriptorSet(*renderApi, layout);
     }
 
     if (package.uniformBlockSize > 0) {
@@ -44,7 +44,9 @@ MaterialInstance::MaterialInstance(RenderAPI* renderApi, AssetServer& server, As
             }
         }
         m_uniformBuffer = renderApi->createBuffer(BufferBinding::UNIFORM, package.uniformBlockSize);
-        renderApi->updateDescriptorSetBuffer(m_descriptorSet, m_uniformBuffer, material::kMaterialParamsBinding);
+        if (m_descriptorSet) {
+            m_descriptorSet.setBuffer(*renderApi, material::kMaterialParamsBinding, m_uniformBuffer);
+        }
         if (const auto* mask = package.findParameter(material::kSamplerMaskParameter)) {
             m_samplerMaskOffset = mask->offset;
         }
@@ -93,7 +95,6 @@ void MaterialInstance::setParameter(std::string_view name, AssetPtr<Texture> tex
     }
     slot->texture = std::move(texture);
     slot->params = sampler;
-    slot->dirty = true;
     setTextureAssigned(slot->binding, true);
 }
 
@@ -104,7 +105,6 @@ void MaterialInstance::setParameter(std::string_view name, Shared<gpu::Texture> 
     }
     slot->texture = std::move(texture);
     slot->params = sampler;
-    slot->dirty = true;
     setTextureAssigned(slot->binding, true);
 }
 
@@ -183,7 +183,6 @@ void MaterialInstance::copyParametersFrom(const MaterialInstance& other) {
         auto to = std::ranges::find(m_samplers, p.binding, &Sampler::binding);
         to->texture = from->texture;
         to->params = from->params;
-        to->dirty = true;
         setTextureAssigned(p.binding, other.isTextureAssigned(source->binding));
     }
 }
@@ -194,15 +193,15 @@ void MaterialInstance::commit(RenderAPI& renderApi) {
     }
     m_uniformsDirty = false;
 
-    for (auto& slot : m_samplers) {
-        if (slot.dirty) {
-            const TextureHandle texture = std::visit(utils::overloaded {
-                [](const AssetPtr<Texture>& t) { return t->getHandle(); },
-                [](const Shared<gpu::Texture>& t) { return t.getHandle(); },
-            }, slot.texture);
-            renderApi.updateDescriptorSetTexture(m_descriptorSet, texture, slot.binding, slot.params);
-            slot.dirty = false;
-        }
+    if (!m_descriptorSet) {
+        return;
+    }
+    for (const auto& slot : m_samplers) {
+        const TextureHandle texture = std::visit(utils::overloaded {
+            [](const AssetPtr<Texture>& t) { return t->getHandle(); },
+            [](const Shared<gpu::Texture>& t) { return t.getHandle(); },
+        }, slot.texture);
+        m_descriptorSet.setTexture(renderApi, slot.binding, texture, slot.params);
     }
 }
 
