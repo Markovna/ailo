@@ -288,13 +288,11 @@ private:
   Unique<gpu::Buffer> m_shadowsUniformBufferHandle;
   Unique<gpu::DescriptorSetLayout> m_viewDescriptorSetLayout;
   Unique<gpu::DescriptorSetLayout> m_objectDescriptorSetLayout;
-  Unique<gpu::DescriptorSet> m_viewDescriptorSet;
-  std::array<Unique<gpu::DescriptorSet>, kMaxShadowCascades> m_shadowViewDescriptorSets;
-  Unique<gpu::DescriptorSet> m_objectDescriptorSet;
-  bool m_objectDescriptorSetDirty = true;
+  DescriptorSet m_viewDescriptorSet;
+  std::array<DescriptorSet, kMaxShadowCascades> m_shadowViewDescriptorSets;
+  DescriptorSet m_objectDescriptorSet;
   AssetPtr<Texture> m_iblDfgLut;
   AssetPtr<Texture> m_defaultIblSpecular;
-  TextureHandle m_iblSpecularMap;
 
   Unique<gpu::Texture> m_shadowMapTexture;
   Unique<gpu::RenderTarget> m_shadowMapRenderTarget;

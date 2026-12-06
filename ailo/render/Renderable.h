@@ -1,4 +1,5 @@
 #pragma once
+#include "DescriptorSet.h"
 #include "MaterialInstance.h"
 #include "Mesh.h"
 #include "RenderPrimitive.h"
@@ -19,7 +20,7 @@ struct Renderable {
 
     // For skinned meshes; created lazily by RenderPlugin and the Renderer.
     BufferObject boneBuffer;
-    Unique<gpu::DescriptorSet> descriptorSet;
+    DescriptorSet descriptorSet;
 };
 
 }

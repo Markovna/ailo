@@ -107,28 +107,27 @@ Renderer::Renderer(RenderAPI* renderApi, AssetServer& server, AssetStorage<Mater
   m_recordBufferHandle = backend->createBuffer(BufferBinding::UNIFORM, Froxelizer::kRecordBufferSize);
   m_viewDescriptorSetLayout = backend->createDescriptorSetLayout(DescriptorSetLayoutBindings::perView());
   m_objectDescriptorSetLayout = backend->createDescriptorSetLayout(DescriptorSetLayoutBindings::perObject());
-  m_viewDescriptorSet = backend->createDescriptorSet(m_viewDescriptorSetLayout);
+  m_viewDescriptorSet = DescriptorSet(*backend, m_viewDescriptorSetLayout);
 
-  backend->updateDescriptorSetBuffer(m_viewDescriptorSet, m_viewUniformBufferHandle, std::to_underlying(PerViewDescriptorBindings::FRAME_UNIFORMS));
-  backend->updateDescriptorSetBuffer(m_viewDescriptorSet, m_shadowsUniformBufferHandle, std::to_underlying(PerViewDescriptorBindings::SHADOWS));
-  backend->updateDescriptorSetBuffer(m_viewDescriptorSet, m_lightsUniformBufferHandle, std::to_underlying(PerViewDescriptorBindings::LIGHTS));
-  backend->updateDescriptorSetBuffer(m_viewDescriptorSet, m_froxelBufferHandle, std::to_underlying(PerViewDescriptorBindings::FROXELS));
-  backend->updateDescriptorSetBuffer(m_viewDescriptorSet, m_recordBufferHandle, std::to_underlying(PerViewDescriptorBindings::FROXEL_RECORDS));
+  m_viewDescriptorSet.setBuffer(*backend, std::to_underlying(PerViewDescriptorBindings::FRAME_UNIFORMS), m_viewUniformBufferHandle);
+  m_viewDescriptorSet.setBuffer(*backend, std::to_underlying(PerViewDescriptorBindings::SHADOWS), m_shadowsUniformBufferHandle);
+  m_viewDescriptorSet.setBuffer(*backend, std::to_underlying(PerViewDescriptorBindings::LIGHTS), m_lightsUniformBufferHandle);
+  m_viewDescriptorSet.setBuffer(*backend, std::to_underlying(PerViewDescriptorBindings::FROXELS), m_froxelBufferHandle);
+  m_viewDescriptorSet.setBuffer(*backend, std::to_underlying(PerViewDescriptorBindings::FROXEL_RECORDS), m_recordBufferHandle);
 
-  backend->updateDescriptorSetTexture(m_viewDescriptorSet, m_iblDfgLut->getHandle(), std::to_underlying(PerViewDescriptorBindings::IBL_DFG_LUT), kClampToEdgeSampler);
-  m_iblSpecularMap = m_defaultIblSpecular->getHandle();
-  backend->updateDescriptorSetTexture(m_viewDescriptorSet, m_iblSpecularMap, std::to_underlying(PerViewDescriptorBindings::IBL_SPECULAR_MAP));
+  m_viewDescriptorSet.setTexture(*backend, std::to_underlying(PerViewDescriptorBindings::IBL_DFG_LUT), m_iblDfgLut->getHandle(), kClampToEdgeSampler);
+  m_viewDescriptorSet.setTexture(*backend, std::to_underlying(PerViewDescriptorBindings::IBL_SPECULAR_MAP), m_defaultIblSpecular->getHandle());
 
   for (size_t i = 0; i < kMaxShadowCascades; i++) {
     auto& buffer = m_shadowViewUniformBufferHandles[i];
     auto& descriptorSet = m_shadowViewDescriptorSets[i];
     buffer = backend->createBuffer(BufferBinding::UNIFORM, sizeof(PerViewUniforms));
-    descriptorSet = backend->createDescriptorSet(m_viewDescriptorSetLayout);
-    backend->updateDescriptorSetBuffer(descriptorSet, buffer, std::to_underlying(PerViewDescriptorBindings::FRAME_UNIFORMS));
-    backend->updateDescriptorSetBuffer(descriptorSet, m_shadowsUniformBufferHandle, std::to_underlying(PerViewDescriptorBindings::SHADOWS));
-    backend->updateDescriptorSetBuffer(descriptorSet, m_lightsUniformBufferHandle, std::to_underlying(PerViewDescriptorBindings::LIGHTS));
-    backend->updateDescriptorSetBuffer(descriptorSet, m_froxelBufferHandle, std::to_underlying(PerViewDescriptorBindings::FROXELS));
-    backend->updateDescriptorSetBuffer(descriptorSet, m_recordBufferHandle, std::to_underlying(PerViewDescriptorBindings::FROXEL_RECORDS));
+    descriptorSet = DescriptorSet(*backend, m_viewDescriptorSetLayout);
+    descriptorSet.setBuffer(*backend, std::to_underlying(PerViewDescriptorBindings::FRAME_UNIFORMS), buffer);
+    descriptorSet.setBuffer(*backend, std::to_underlying(PerViewDescriptorBindings::SHADOWS), m_shadowsUniformBufferHandle);
+    descriptorSet.setBuffer(*backend, std::to_underlying(PerViewDescriptorBindings::LIGHTS), m_lightsUniformBufferHandle);
+    descriptorSet.setBuffer(*backend, std::to_underlying(PerViewDescriptorBindings::FROXELS), m_froxelBufferHandle);
+    descriptorSet.setBuffer(*backend, std::to_underlying(PerViewDescriptorBindings::FROXEL_RECORDS), m_recordBufferHandle);
   }
 
   m_skyboxMaterial = MaterialInstance::create(materialInstances, server, *m_renderAPI, server.load<Material>(materials::kSkybox));
@@ -180,9 +179,8 @@ void Renderer::shadowPass() {
         TextureType::Texture2D, TextureFormat::DEPTH32F,
         TextureUsage::Sampled | TextureUsage::DepthStencilAttachment,
         atlasSize, atlasSize);
-
-    backend->updateDescriptorSetTexture(m_viewDescriptorSet, m_shadowMapTexture, std::to_underlying(PerViewDescriptorBindings::SHADOW_MAP), kShadowSampler);
   }
+  m_viewDescriptorSet.setTexture(*backend, std::to_underlying(PerViewDescriptorBindings::SHADOW_MAP), m_shadowMapTexture, kShadowSampler);
 
   if (!m_shadowMapRenderTarget) {
     m_shadowMapRenderTarget = backend->createRenderTarget(
@@ -456,23 +454,15 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
     m_perObjectUniformBufferData.resize(std::max(meshCount, m_perObjectUniformBufferData.size()));
 
     m_objectsUniformBufferHandle = backend.createBuffer(BufferBinding::UNIFORM, m_perObjectUniformBufferData.size() * sizeof(PerObjectUniforms));
-    m_objectDescriptorSetDirty = true;
   }
 
-  if (m_objectDescriptorSetDirty) {
-    m_objectDescriptorSet = backend.createDescriptorSet(m_objectDescriptorSetLayout);
-    backend.updateDescriptorSetBuffer(m_objectDescriptorSet, m_objectsUniformBufferHandle,
-      std::to_underlying(PerObjectDescriptorBindings::OBJECT_UNIFORMS), 0, sizeof(PerObjectUniforms));
-
-    backend.updateDescriptorSetBuffer(m_objectDescriptorSet, m_dummyBonesBuffer,
-      std::to_underlying(PerObjectDescriptorBindings::BONE_UNIFORMS), 0, sizeof(BonesUniform));
-
-    for (auto&& [entity, renderable] : renderables.each()) {
-      renderable.descriptorSet.reset();
-    }
-
-    m_objectDescriptorSetDirty = false;
+  if (!m_objectDescriptorSet) {
+    m_objectDescriptorSet = DescriptorSet(backend, m_objectDescriptorSetLayout);
   }
+  m_objectDescriptorSet.setBuffer(backend, std::to_underlying(PerObjectDescriptorBindings::OBJECT_UNIFORMS),
+    m_objectsUniformBufferHandle, 0, sizeof(PerObjectUniforms));
+  m_objectDescriptorSet.setBuffer(backend, std::to_underlying(PerObjectDescriptorBindings::BONE_UNIFORMS),
+    m_dummyBonesBuffer, 0, sizeof(BonesUniform));
 
   m_renderData.clear();
   m_renderData.reserve(meshCount * 2);
@@ -535,18 +525,12 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
       if (skinned) {
         auto& objectDescriptor = renderable.descriptorSet;
         if (!objectDescriptor) {
-          objectDescriptor = backend.createDescriptorSet(m_objectDescriptorSetLayout);
-
-          backend.updateDescriptorSetBuffer(
-          objectDescriptor, m_objectsUniformBufferHandle,
-          std::to_underlying(PerObjectDescriptorBindings::OBJECT_UNIFORMS),
-          0, sizeof(PerObjectUniforms));
-
-          backend.updateDescriptorSetBuffer(
-            objectDescriptor, renderable.boneBuffer.getHandle(),
-            std::to_underlying(PerObjectDescriptorBindings::BONE_UNIFORMS),
-            0, sizeof(BonesUniform));
+          objectDescriptor = DescriptorSet(backend, m_objectDescriptorSetLayout);
         }
+        objectDescriptor.setBuffer(backend, std::to_underlying(PerObjectDescriptorBindings::OBJECT_UNIFORMS),
+          m_objectsUniformBufferHandle, 0, sizeof(PerObjectUniforms));
+        objectDescriptor.setBuffer(backend, std::to_underlying(PerObjectDescriptorBindings::BONE_UNIFORMS),
+          renderable.boneBuffer.getHandle(), 0, sizeof(BonesUniform));
 
         entry.objectDescriptorSet = objectDescriptor;
       }
@@ -604,10 +588,7 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
     backend.updateBuffer(m_objectsUniformBufferHandle, m_perObjectUniformBufferData.data(), objectIndex * sizeof(PerObjectUniforms));
   }
 
-  if (iblSpecular.getHandle() != m_iblSpecularMap) {
-    m_iblSpecularMap = iblSpecular.getHandle();
-    backend.updateDescriptorSetTexture(m_viewDescriptorSet, m_iblSpecularMap, std::to_underlying(PerViewDescriptorBindings::IBL_SPECULAR_MAP));
-  }
+  m_viewDescriptorSet.setTexture(backend, std::to_underlying(PerViewDescriptorBindings::IBL_SPECULAR_MAP), iblSpecular.getHandle());
 }
 
 
