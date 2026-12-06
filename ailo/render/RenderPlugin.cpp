@@ -9,12 +9,11 @@
 #include "Material.h"
 #include "Model.h"
 #include "RenderAPI.h"
-#include "Skybox.h"
+#include "RenderExtract.h"
 #include "Texture.h"
 #include "app/App.h"
 #include "assets/AssetPlugin.h"
 #include "ecs/Camera.h"
-#include "ecs/SceneLighting.h"
 #include "ecs/Transform.h"
 #include "platform/PlatformPlugin.h"
 #include "render/model/ModelPackage.h"
@@ -58,27 +57,16 @@ void updateSkinning(Scene& scene, RenderAPI& api, Query<Renderable, Exclude<Disa
     }
 }
 
-void render(Renderer& renderer, World& world, Query<Renderable> renderables, Query<Camera, TransformComponent> cameras,
-            const Window& window, WindowSwapChain& swapChain) {
+void render(Renderer& renderer, Scene& scene, Query<Renderable, Exclude<Disabled>> renderables,
+            Query<Camera, TransformComponent> cameras, const Window& window, WindowSwapChain& swapChain,
+            Local<RenderScene> renderScene) {
     if (!window.isRenderable() || !swapChain.swapChain) {
         return;
     }
 
     const auto [width, height] = window.framebufferSize();
-
-    ViewInfo viewProjection;
-    viewProjection.extent = { width, height };
-    for (auto&& [entity, camera, transform] : cameras.each()) {
-        viewProjection.view = glm::inverse(transform.world().toMatrix());
-        viewProjection.nearPlane = camera.nearPlane;
-        viewProjection.farPlane = camera.farPlane;
-        viewProjection.exposure = camera.exposure;
-        viewProjection.projection = camera.projection(static_cast<float>(width) / static_cast<float>(height));
-        viewProjection.skybox = world.scene().tryGet<Skybox>(entity);
-        viewProjection.lighting = world.scene().tryGet<SceneLighting>(entity);
-        break;
-    }
-    renderer.render(swapChain.swapChain, world.scene(), renderables, viewProjection);
+    extractRenderScene(scene, renderables, cameras, { width, height }, *renderScene);
+    renderer.render(swapChain.swapChain, *renderScene);
 }
 
 }

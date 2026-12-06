@@ -7,7 +7,12 @@
 
 #include "Color.h"
 #include "common/move_only_function.h"
-#include "Renderable.h"
+#include "DescriptorSet.h"
+#include "MaterialInstance.h"
+#include "Mesh.h"
+#include "RenderPrep.h"
+#include "RenderScene.h"
+#include "Texture.h"
 #include "Froxelizer.h"
 #include "ShadowMapManager.h"
 #include "render/lighting/LightingPackage.h"
@@ -70,16 +75,6 @@ struct ShadowUniforms {
 };
 static_assert(kMaxShadowCascades <= 4, "cascadeSplits holds one split per vec4 component");
 
-struct LightUniform {
-  glm::vec4 lightPositionFalloff;
-  glm::vec4 lightColorIntensity;
-  glm::vec3 direction;
-  uint32_t type; // 0-point, 1-spot
-  glm::vec2 scaleOffset; // spot light only
-  float __padding0;
-  float __padding1;
-};
-
 struct alignas(64) PerObjectUniforms {
   alignas(16) glm::mat4 model = glm::mat4(1);
   alignas(16) glm::mat4 modelInverse = glm::mat4(1);
@@ -99,23 +94,6 @@ struct BonesUniform {
   };
 
   Bone bones[kMaxBones];
-};
-
-struct Skybox;
-struct SceneLighting;
-
-struct ViewInfo {
-  // Rendering resolution. May differ from the swapchain's, to which the result is scaled.
-  glm::ivec2 extent = glm::ivec2(0);
-  glm::mat4 projection = glm::mat4(1.0f);
-  glm::mat4 view = glm::mat4(1.0f);
-  float nearPlane = 0.1f;
-  float farPlane = 1000.0f;
-  float exposure = 1.0f;
-  const Skybox* skybox = nullptr;
-  const SceneLighting* lighting = nullptr;
-  // Where the final image goes. Left empty, the swapchain's current image is used; a headless swapchain needs one.
-  RenderTargetHandle renderTarget {};
 };
 
 struct RendererSettings {
@@ -214,14 +192,6 @@ public:
     }
 };
 
-class Scene;
-
-template<typename... Cs>
-class Query;
-
-template<typename... Cs>
-struct Exclude;
-
 struct RenderData {
   ProgramHandle colorProgram;
   ProgramHandle depthProgram;
@@ -247,20 +217,12 @@ public:
            const RendererSettings& settings = {});
   ~Renderer();
 
-  // Renders into camera.renderTarget if it's set, otherwise into the swapchain's current image.
-  void render(const Unique<gpu::SwapChain>& swapChain, Scene& scene, Query<Renderable> renderables, const ViewInfo& camera);
+  // Renders into scene.view.renderTarget if it's set, otherwise into the swapchain's current image.
+  void render(const Unique<gpu::SwapChain>& swapChain, const RenderScene& scene);
 
   // Passes recorded after the scene passes, in registration order (e.g. UI). Each pass begins its own render pass
   // on the given target.
   void addOverlayPass(OverlayPass pass);
-
-  bool beginFrame(const SwapChainHandle& swapChain);
-  void prepare(Scene& scene, Query<Renderable>& renderables, const ViewInfo& camera);
-  void prepareShadows(const ViewInfo& camera, const glm::vec3& lightDirection);
-  void shadowPass();
-  void colorPass();
-  void tonemapPass(const RenderTargetHandle& target);
-  void endFrame();
 
   TextureHandle getShadowMapTexture() const { return m_shadowMapTexture; }
   // Read every frame, so it can be tweaked at runtime.
@@ -270,12 +232,27 @@ public:
 private:
   using PerObjectUniformBufferData = std::vector<PerObjectUniforms>;
 
+  bool beginFrame(const SwapChainHandle& swapChain);
+  void prepare(const RenderScene& scene);
+  void prepareView(const RenderView& view, const RenderSun& sun, const RenderEnvironment& environment);
+  void prepareShadows(const RenderView& view, const glm::vec3& sunDirection);
+  void prepareLights(std::span<const RenderLight> lights, const RenderView& view, const Frustum& viewFrustum);
+  void prepareObjects(std::span<const RenderObject> objects, const glm::mat4& view, const CullingFrusta& frusta);
+  void prepareSkybox(const RenderEnvironment& environment);
+  void uploadFrameData();
+  void shadowPass();
+  void colorPass();
+  void tonemapPass(const RenderTargetHandle& target);
+  void endFrame();
+
   void drawSkybox();
   // Full-screen triangle with a postprocess material, inside the current render pass.
   void drawPostProcess(const MaterialInstance& material);
   void updateHdrTarget(glm::ivec2 extent);
 
   PerObjectUniformBufferData m_perObjectUniformBufferData {32};
+  // Entries of m_perObjectUniformBufferData filled this frame.
+  uint32_t m_objectCount = 0;
   PerViewUniforms m_perViewUniformBufferData {};
   std::array<PerViewUniforms, kMaxShadowCascades> m_shadowViewUniformBufferData {};
   std::array<LightUniform, kLightUniformArraySize> m_lightUniformsBufferData {};
@@ -314,12 +291,7 @@ private:
 
   Unique<gpu::Buffer> m_dummyBonesBuffer;
 
-  struct VisibleLight {
-    LightUniform uniform;
-    FroxelLight froxel;
-    float distance;
-  };
-  std::vector<VisibleLight> m_visibleLights;
+  std::vector<uint32_t> m_visibleLights;
   std::vector<FroxelLight> m_froxelLights;
   Froxelizer m_froxelizer;
   Unique<gpu::Buffer> m_froxelBufferHandle;

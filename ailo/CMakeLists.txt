@@ -71,6 +71,11 @@ add_library(ailo STATIC
     render/RenderPrimitive.h
     render/Renderer.cpp
     render/Renderer.h
+    render/RenderExtract.cpp
+    render/RenderExtract.h
+    render/RenderPrep.cpp
+    render/RenderPrep.h
+    render/RenderScene.h
     render/Froxelizer.cpp
     render/Froxelizer.h
     ecs/Scene.cpp
@@ -192,6 +197,7 @@ add_library(ailo STATIC
     render/ShadowMapManager.h
     common/AABB.h
     common/Frustum.h
+    common/BoundingSphere.h
         utils/Log.cpp
         utils/Log.h
         render/Color.h

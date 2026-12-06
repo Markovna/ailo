@@ -1,27 +1,17 @@
 #include "Renderer.h"
 
 #include <algorithm>
-#include <bit>
 #include <span>
 
-#include <ecs/Scene.h>
-
-#include "app/System.h"
-
 #include "DefaultAssetFactory.h"
+#include "IndirectLight.h"
 #include "Mesh.h"
 #include "embedded/shaders.h"
 #include "MaterialInstance.h"
-#include "Skybox.h"
 #include "SwapChain.h"
 #include "utils/Log.h"
-#include "ecs/Lights.h"
-#include "ecs/SceneLighting.h"
-#include "ecs/Transform.h"
-#include "glm/gtc/constants.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 
-#include "Renderable.h"
 #include "ShadowMapManager.h"
 #include "common/Frustum.h"
 
@@ -41,55 +31,6 @@ static constexpr SamplerParams kShadowSampler {
   .compareMode = SamplerCompareMode::COMPARE_TO_TEXTURE,
   .compareFunc = CompareOp::LessEqual,
 };
-
-static constexpr uint32_t kVisibleInView = 1u << 0;
-
-static constexpr uint32_t visibleInCascade(uint32_t cascade) {
-  return 1u << (cascade + 1);
-}
-
-static constexpr uint64_t kSortKeyMasked = 1ull << 62;
-static constexpr uint64_t kSortKeyBlended = 1ull << 63;
-
-static uint64_t makeSortKey(material::BlendingMode blending, float viewDepth) {
-  const uint32_t depthBits = std::bit_cast<uint32_t>(std::max(viewDepth, 0.0f));
-  if (material::isBlended(blending)) return kSortKeyBlended | (UINT32_MAX - depthBits);
-  if (blending == material::BlendingMode::Masked) return kSortKeyMasked | depthBits;
-  return depthBits;
-}
-
-static bool isBlendedSortKey(uint64_t key) {
-  return key & kSortKeyBlended;
-}
-
-static bool isMaskedSortKey(uint64_t key) {
-  return key & kSortKeyMasked;
-}
-
-static glm::vec2 getSpotLightScaleOffset(float inner, float outer) {
-  float const outerClamped = std::clamp(std::abs(outer), glm::radians(0.5f), glm::half_pi<float>());
-  float innerClamped = std::clamp(std::abs(inner), glm::radians(0.5f), glm::half_pi<float>());
-  innerClamped = std::min(innerClamped, outerClamped);
-
-  float const cosOuter = glm::cos(outerClamped);
-  float const cosInner = glm::cos(innerClamped);
-  float const scale = 1.0f / std::max(1.0f / 1024.0f, cosInner - cosOuter);
-  float const offset = -cosOuter * scale;
-
-  return { scale, offset };
-}
-
-static FroxelLight getSpotFroxelLight(const SpotLight& light, const glm::vec3& position, const glm::vec3& direction) {
-  const float outer = std::clamp(std::abs(light.outerAngle), glm::radians(0.5f), glm::half_pi<float>());
-  const float cosOuter = glm::cos(outer);
-  return {
-    .sphere = boundingSphere(light, position, direction),
-    .position = position,
-    .direction = direction,
-    .invSin = 1.0f / glm::sin(outer),
-    .cosSquared = cosOuter * cosOuter,
-  };
-}
 
 static_assert(kLightUniformArraySize <= Froxelizer::kMaxLightCount, "froxel records hold uint8 light indices");
 
@@ -140,15 +81,16 @@ Renderer::Renderer(RenderAPI* renderApi, AssetServer& server, AssetStorage<Mater
 
 Renderer::~Renderer() = default;
 
-void Renderer::render(const Unique<gpu::SwapChain>& swapChain, Scene& scene, Query<Renderable> renderables, const ViewInfo& camera) {
+void Renderer::render(const Unique<gpu::SwapChain>& swapChain, const RenderScene& scene) {
   if (!beginFrame(swapChain)) {
     return;
   }
 
-  const RenderTargetHandle target = camera.renderTarget ? camera.renderTarget : swapChain->getRenderTarget();
+  const RenderView& view = scene.view;
+  const RenderTargetHandle target = view.renderTarget ? view.renderTarget : swapChain->getRenderTarget();
 
-  prepare(scene, renderables, camera);
-  updateHdrTarget(camera.extent);
+  prepare(scene);
+  updateHdrTarget(view.extent);
   shadowPass();
   colorPass();
   tonemapPass(target);
@@ -360,98 +302,71 @@ void Renderer::endFrame() {
   m_renderAPI->endFrame();
 }
 
-void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewInfo& camera) {
-  auto& backend = *m_renderAPI;
+void Renderer::prepare(const RenderScene& scene) {
+  prepareView(scene.view, scene.sun, scene.environment);
+  prepareShadows(scene.view, scene.sun.direction);
 
-  const SceneLighting* sceneLighting = camera.lighting;
-  if (!sceneLighting) {
-    static SceneLighting defaultSceneLighting {};
-    sceneLighting = &defaultSceneLighting;
+  CullingFrusta frusta { .view = Frustum(scene.view.projection * scene.view.view) };
+  const auto cascades = m_shadowMapManager.cascades();
+  frusta.cascadeCount = static_cast<uint32_t>(cascades.size());
+  for (size_t i = 0; i < cascades.size(); i++) {
+    frusta.cascades[i] = Frustum(cascades[i].viewProjection);
   }
 
-  glm::vec3 lightDir = sceneLighting->lightDirection;
+  prepareLights(scene.lights, scene.view, frusta.view);
+  prepareObjects(scene.objects, scene.view.view, frusta);
+  prepareSkybox(scene.environment);
+  uploadFrameData();
+}
 
-  m_perViewUniformBufferData.projection = camera.projection;
-  m_perViewUniformBufferData.projectionInverse = inverse(camera.projection);
-  m_perViewUniformBufferData.view = camera.view;
-  m_perViewUniformBufferData.viewInverse = inverse(camera.view);
-  m_perViewUniformBufferData.lightColorIntensity = glm::vec4(sceneLighting->color, sceneLighting->sunIntensity);
-  m_perViewUniformBufferData.iblIntensity = sceneLighting->iblIntensity;
-  m_perViewUniformBufferData.exposure = camera.exposure;
-  m_perViewUniformBufferData.lightDirection = -lightDir;
-  const IndirectLight* indirectLight = sceneLighting->indirectLight ? &*sceneLighting->indirectLight : nullptr;
+void Renderer::prepareView(const RenderView& view, const RenderSun& sun, const RenderEnvironment& environment) {
+  m_perViewUniformBufferData.projection = view.projection;
+  m_perViewUniformBufferData.projectionInverse = inverse(view.projection);
+  m_perViewUniformBufferData.view = view.view;
+  m_perViewUniformBufferData.viewInverse = inverse(view.view);
+  m_perViewUniformBufferData.lightColorIntensity = glm::vec4(sun.color, sun.intensity);
+  m_perViewUniformBufferData.iblIntensity = environment.iblIntensity;
+  m_perViewUniformBufferData.exposure = view.exposure;
+  m_perViewUniformBufferData.lightDirection = -sun.direction;
+  const IndirectLight* indirectLight = environment.indirectLight;
   const Texture& iblSpecular = indirectLight ? *indirectLight->reflections : *m_defaultIblSpecular;
   m_perViewUniformBufferData.iblSpecularMaxLod = static_cast<float>(iblSpecular.getLevels() - 1);
   for (size_t i = 0; i < lighting::kIrradianceSHCount; i++) {
     m_perViewUniformBufferData.iblSH[i] = glm::vec4(indirectLight ? indirectLight->irradianceSH[i] : glm::vec3(0.0f), 0.0f);
   }
 
-  prepareShadows(camera, lightDir);
+  m_viewDescriptorSet.setTexture(*m_renderAPI, std::to_underlying(PerViewDescriptorBindings::IBL_SPECULAR_MAP), iblSpecular.getHandle());
+}
 
-  const Frustum viewFrustum(camera.projection * camera.view);
+void Renderer::prepareLights(std::span<const RenderLight> lights, const RenderView& view, const Frustum& viewFrustum) {
   const glm::vec3 cameraPosition(m_perViewUniformBufferData.viewInverse[3]);
-  const auto addIfVisible = [&](const FroxelLight& froxel, const LightUniform& uniform) {
-    const glm::vec4& sphere = froxel.sphere;
-    if (!viewFrustum.intersects(sphere)) return;
-    const float distance = std::max(0.0f, glm::length(glm::vec3(sphere) - cameraPosition) - sphere.w);
-    m_visibleLights.push_back({ uniform, froxel, distance });
-  };
-
-  m_visibleLights.clear();
-  for (auto&& [entity, light, tr] : scene.view<PointLight, TransformComponent>().each()) {
-    if (scene.registry().all_of<Disabled>(entity)) continue;
-    const glm::vec3 position = tr.world().position;
-    addIfVisible(FroxelLight { .sphere = boundingSphere(light, position) }, LightUniform {
-      .lightPositionFalloff = glm::vec4(position, 1.0f / (light.radius * light.radius)),
-      .lightColorIntensity = glm::vec4(light.color, light.intensity),
-      .type = 0,
-    });
-  }
-
-  for (auto&& [entity, light, tr] : scene.view<SpotLight, TransformComponent>().each()) {
-    if (scene.registry().all_of<Disabled>(entity)) continue;
-    const Transform& world = tr.world();
-    const glm::vec3 direction = world.rotation * glm::vec3(0.0f, 0.0f, -1.0f);
-    addIfVisible(getSpotFroxelLight(light, world.position, direction), LightUniform {
-      .lightPositionFalloff = glm::vec4(world.position, 1.0f / (light.radius * light.radius)),
-      .lightColorIntensity = glm::vec4(light.color, light.intensity),
-      .direction = direction,
-      .type = 1,
-      .scaleOffset = getSpotLightScaleOffset(light.innerAngle, light.outerAngle),
-    });
-  }
-
-  // Over the limit, keep the lights closest to the camera.
-  if (m_visibleLights.size() > m_lightUniformsBufferData.size()) {
-    const auto keep = m_visibleLights.begin() + static_cast<std::ptrdiff_t>(m_lightUniformsBufferData.size());
-    std::nth_element(m_visibleLights.begin(), keep, m_visibleLights.end(),
-      [](const VisibleLight& a, const VisibleLight& b) { return a.distance < b.distance; });
-    m_visibleLights.erase(keep, m_visibleLights.end());
-  }
+  selectVisibleLights(lights, viewFrustum, cameraPosition, m_lightUniformsBufferData.size(), m_visibleLights);
 
   const auto lightCount = static_cast<uint32_t>(m_visibleLights.size());
   m_froxelLights.clear();
   for (uint32_t i = 0; i < lightCount; i++) {
-    m_lightUniformsBufferData[i] = m_visibleLights[i].uniform;
-    m_froxelLights.push_back(m_visibleLights[i].froxel);
+    const RenderLight& light = lights[m_visibleLights[i]];
+    m_lightUniformsBufferData[i] = toLightUniform(light);
+    m_froxelLights.push_back(toFroxelLight(light));
   }
   m_perViewUniformBufferData.lightCount = lightCount;
 
-  m_froxelizer.prepare(glm::uvec2(glm::max(camera.extent, glm::ivec2(0))), camera.projection, m_settings.froxels);
-  m_froxelizer.froxelize(m_froxelLights, camera.view);
+  m_froxelizer.prepare(glm::uvec2(glm::max(view.extent, glm::ivec2(0))), view.projection, m_settings.froxels);
+  m_froxelizer.froxelize(m_froxelLights, view.view);
   const FroxelParams froxelParams = m_froxelizer.params();
   m_perViewUniformBufferData.froxelZParams = froxelParams.zParams;
   m_perViewUniformBufferData.froxelFParams = froxelParams.fParams;
   m_perViewUniformBufferData.flags = m_settings.froxels.visualize ? std::to_underlying(ViewFlags::VisualizeFroxels) : 0u;
+}
 
-  const Skybox* skybox = camera.skybox;
-  m_drawSkybox = skybox && skybox->cubemap;
+void Renderer::prepareObjects(std::span<const RenderObject> objects, const glm::mat4& view, const CullingFrusta& frusta) {
+  auto& backend = *m_renderAPI;
 
   // One extra slot for the skybox's (identity) object uniforms.
-  size_t meshCount = renderables.view().size() + 1;
+  const size_t slotCount = objects.size() + 1;
 
-  if(meshCount > m_perObjectUniformBufferData.size() || !m_objectsUniformBufferHandle) {
-    m_perObjectUniformBufferData.resize(std::max(meshCount, m_perObjectUniformBufferData.size()));
+  if (slotCount > m_perObjectUniformBufferData.size() || !m_objectsUniformBufferHandle) {
+    m_perObjectUniformBufferData.resize(std::max(slotCount, m_perObjectUniformBufferData.size()));
 
     m_objectsUniformBufferHandle = backend.createBuffer(BufferBinding::UNIFORM, m_perObjectUniformBufferData.size() * sizeof(PerObjectUniforms));
   }
@@ -465,38 +380,20 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
     m_dummyBonesBuffer, 0, sizeof(BonesUniform));
 
   m_renderData.clear();
-  m_renderData.reserve(meshCount * 2);
+  m_renderData.reserve(slotCount * 2);
 
-  const auto cascades = m_shadowMapManager.cascades();
-  std::array<Frustum, kMaxShadowCascades> cascadeFrustums;
-  for (size_t i = 0; i < cascades.size(); i++) {
-    cascadeFrustums[i] = Frustum(cascades[i].viewProjection);
-  }
-  const uint32_t visibleEverywhere = visibleInCascade(static_cast<uint32_t>(cascades.size())) - 1u;
+  m_objectCount = 0;
+  for (const RenderObject& object : objects) {
+    const bool skinned = object.skinned();
+    const Mesh* mesh = object.mesh;
+    const glm::mat4& model = object.model;
 
-  uint32_t objectIndex = 0;
-  for(const auto& [entity, renderable] : renderables.each()) {
-    if (scene.registry().all_of<Disabled>(entity)) continue;
-    const auto tr = scene.tryGet<TransformComponent>(entity);
-    const bool skinned = static_cast<bool>(renderable.skin);
-    auto mesh = renderable.mesh;
-    const glm::mat4 model = tr ? tr->world().toMatrix() : glm::mat4(1.0f);
-
-    // Skinned meshes are never culled: their bind-pose bounds don't follow the animation.
-    uint32_t visibility = visibleEverywhere;
-    glm::vec3 center(model[3]);
-    if (!skinned) {
-      const Aabb bounds = mesh->bounds.transformed(model);
-      center = bounds.center();
-      visibility = viewFrustum.intersects(bounds) ? kVisibleInView : 0u;
-      if (renderable.castShadows) {
-        for (uint32_t i = 0; i < cascades.size(); i++) {
-          if (cascadeFrustums[i].intersects(bounds)) visibility |= visibleInCascade(i);
-        }
-      }
-    }
+    const Aabb bounds = skinned ? Aabb {} : mesh->bounds.transformed(model);
+    const uint32_t visibility = computeVisibility(bounds, object.castShadows, skinned, frusta);
     if (!visibility) continue;
+    const glm::vec3 center = skinned ? glm::vec3(model[3]) : bounds.center();
 
+    const uint32_t objectIndex = m_objectCount++;
     auto& uniformBufferData = m_perObjectUniformBufferData[objectIndex];
     uniformBufferData.model = model;
     uniformBufferData.modelInverse = inverse(uniformBufferData.model);
@@ -505,15 +402,15 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
 
     material::Variant variant {};
     if (skinned) variant.key |= material::Variant::SKINNING;
-    if (renderable.receiveShadows) variant.key |= material::Variant::SHADOWS;
+    if (object.receiveShadows) variant.key |= material::Variant::SHADOWS;
 
-    const float viewDepth = -(camera.view * glm::vec4(center, 1.0f)).z;
+    const float viewDepth = -(view * glm::vec4(center, 1.0f)).z;
 
-    for(size_t i = 0; i < mesh->faces.size(); i++) {
+    for (size_t i = 0; i < mesh->faces.size(); i++) {
       auto& [indexOffset, indexCount] = mesh->faces[i];
-      auto& instance = renderable.materials[i];
+      const auto& instance = object.materials[i];
       if (!instance) {
-        log::error("Renderable {}: face {} has no material instance, skipped", entt::to_integral(entity), i);
+        log::error("Renderable {}: face {} has no material instance, skipped", object.debugId, i);
         continue;
       }
       instance->commit(backend);
@@ -522,15 +419,16 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
 
       auto& entry = m_renderData.emplace_back();
 
+      // TODO(render-extraction phase 3): bones move to a renderer-owned arena and this goes away.
       if (skinned) {
-        auto& objectDescriptor = renderable.descriptorSet;
+        DescriptorSet& objectDescriptor = *object.boneDescriptorSet;
         if (!objectDescriptor) {
           objectDescriptor = DescriptorSet(backend, m_objectDescriptorSetLayout);
         }
         objectDescriptor.setBuffer(backend, std::to_underlying(PerObjectDescriptorBindings::OBJECT_UNIFORMS),
           m_objectsUniformBufferHandle, 0, sizeof(PerObjectUniforms));
         objectDescriptor.setBuffer(backend, std::to_underlying(PerObjectDescriptorBindings::BONE_UNIFORMS),
-          renderable.boneBuffer.getHandle(), 0, sizeof(BonesUniform));
+          object.boneBuffer, 0, sizeof(BonesUniform));
 
         entry.objectDescriptorSet = objectDescriptor;
       }
@@ -540,7 +438,7 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
 
       entry.objectBufferOffset = objectIndex * sizeof(PerObjectUniforms);
       entry.colorProgram = material.getProgram(variant);
-      entry.depthProgram = renderable.castShadows && !material.isBlended()
+      entry.depthProgram = object.castShadows && !material.isBlended()
         ? material.getProgram(material::Variant::depth(variant)) : ProgramHandle {};
       entry.vertexBufferLayout = mesh->vertexBuffer.getLayout();
       entry.materialInstance = instance.get();
@@ -552,25 +450,34 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
       entry.visibility = visibility;
       entry.sortKey = makeSortKey(material.getBlendingMode(), viewDepth);
     }
-
-    objectIndex++;
   }
 
   std::ranges::sort(m_renderData, {}, &RenderData::sortKey);
+}
 
-  if (m_drawSkybox) {
-    auto& uniformBufferData = m_perObjectUniformBufferData[objectIndex];
-    uniformBufferData = PerObjectUniforms {};
-    uniformBufferData.flags = 0;
-    m_skyboxObjectBufferOffset = objectIndex * sizeof(PerObjectUniforms);
-    objectIndex++;
-
-    if (skybox->cubemap->getHandle() != m_skyboxTexture) {
-      m_skyboxTexture = skybox->cubemap->getHandle();
-      m_skyboxMaterial->setParameter("skybox", skybox->cubemap, SamplerParams {});
-    }
-    m_skyboxMaterial->commit(backend);
+void Renderer::prepareSkybox(const RenderEnvironment& environment) {
+  m_drawSkybox = environment.skybox != nullptr;
+  if (!m_drawSkybox) {
+    return;
   }
+
+  // prepareObjects reserved this slot.
+  auto& uniformBufferData = m_perObjectUniformBufferData[m_objectCount];
+  uniformBufferData = PerObjectUniforms {};
+  uniformBufferData.flags = 0;
+  m_skyboxObjectBufferOffset = m_objectCount * sizeof(PerObjectUniforms);
+  m_objectCount++;
+
+  const AssetPtr<Texture>& cubemap = *environment.skybox;
+  if (cubemap->getHandle() != m_skyboxTexture) {
+    m_skyboxTexture = cubemap->getHandle();
+    m_skyboxMaterial->setParameter("skybox", cubemap, SamplerParams {});
+  }
+  m_skyboxMaterial->commit(*m_renderAPI);
+}
+
+void Renderer::uploadFrameData() {
+  auto& backend = *m_renderAPI;
 
   for (uint32_t i = 0; i < m_shadowsUniformsBufferData.cascadeCount; i++) {
     backend.updateBuffer(m_shadowViewUniformBufferHandles[i], &m_shadowViewUniformBufferData[i], sizeof(PerViewUniforms));
@@ -584,17 +491,14 @@ void Renderer::prepare(Scene& scene, Query<Renderable>& renderables, const ViewI
   if (const auto records = m_froxelizer.recordBuffer(); !records.empty()) {
     backend.updateBuffer(m_recordBufferHandle, records.data(), records.size_bytes());
   }
-  if (objectIndex > 0) {
-    backend.updateBuffer(m_objectsUniformBufferHandle, m_perObjectUniformBufferData.data(), objectIndex * sizeof(PerObjectUniforms));
+  if (m_objectCount > 0) {
+    backend.updateBuffer(m_objectsUniformBufferHandle, m_perObjectUniformBufferData.data(), m_objectCount * sizeof(PerObjectUniforms));
   }
-
-  m_viewDescriptorSet.setTexture(backend, std::to_underlying(PerViewDescriptorBindings::IBL_SPECULAR_MAP), iblSpecular.getHandle());
 }
 
-
-void Renderer::prepareShadows(const ViewInfo& camera, const glm::vec3& lightDirection) {
+void Renderer::prepareShadows(const RenderView& view, const glm::vec3& sunDirection) {
   const ShadowSettings& settings = m_settings.shadows;
-  m_shadowMapManager.update(camera, lightDirection, settings, m_settings.shadowMapSize);
+  m_shadowMapManager.update(view, sunDirection, settings, m_settings.shadowMapSize);
   const auto cascades = m_shadowMapManager.cascades();
 
   auto& uniforms = m_shadowsUniformsBufferData;
@@ -613,12 +517,12 @@ void Renderer::prepareShadows(const ViewInfo& camera, const glm::vec3& lightDire
       static_cast<float>(i % kShadowAtlasTiles) * kTileScale,
       static_cast<float>(i / kShadowAtlasTiles) * kTileScale);
 
-    PerViewUniforms& view = m_shadowViewUniformBufferData[i];
-    view.projection = cascade.projection;
-    view.projectionInverse = inverse(cascade.projection);
-    view.view = cascade.view;
-    view.viewInverse = inverse(cascade.view);
-    view.lightDirection = -lightDirection;
+    PerViewUniforms& cascadeView = m_shadowViewUniformBufferData[i];
+    cascadeView.projection = cascade.projection;
+    cascadeView.projectionInverse = inverse(cascade.projection);
+    cascadeView.view = cascade.view;
+    cascadeView.viewInverse = inverse(cascade.view);
+    cascadeView.lightDirection = -sunDirection;
   }
 }
 }

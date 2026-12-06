@@ -6,7 +6,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace ailo {
-    void ShadowMapManager::update(const ViewInfo& camera, const glm::vec3& lightDirection, const ShadowSettings& settings, uint32_t tileSize) {
+    void ShadowMapManager::update(const RenderView& camera, const glm::vec3& lightDirection, const ShadowSettings& settings, uint32_t tileSize) {
         m_cascadeCount = std::clamp<uint32_t>(settings.cascadeCount, 1, kMaxShadowCascades);
 
         const float cameraNear = camera.nearPlane;

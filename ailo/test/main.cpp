@@ -20,6 +20,7 @@ void runRenderFrameTests();
 void runMoveOnlyFunctionTests();
 void runInputTests();
 void runLightCullingTests();
+void runRenderPrepTests();
 
 int main() {
     runAppTests();
@@ -42,6 +43,7 @@ int main() {
     runMoveOnlyFunctionTests();
     runInputTests();
     runLightCullingTests();
+    runRenderPrepTests();
 
     return ailo::test::finish();
 }

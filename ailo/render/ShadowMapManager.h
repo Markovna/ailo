@@ -13,7 +13,7 @@
 
 namespace ailo {
 
-struct ViewInfo;
+struct RenderView;
 
 // Cascades share one shadow map atlas of kShadowAtlasTiles x kShadowAtlasTiles tiles.
 static constexpr uint8_t kMaxShadowCascades = 4;
@@ -46,7 +46,7 @@ public:
     ShadowMapManager() = default;
 
     // lightDirection is the direction the light travels. tileSize is the resolution of one cascade.
-    void update(const ViewInfo& camera, const glm::vec3& lightDirection, const ShadowSettings& settings, uint32_t tileSize);
+    void update(const RenderView& camera, const glm::vec3& lightDirection, const ShadowSettings& settings, uint32_t tileSize);
 
     std::span<const ShadowCascade> cascades() const { return { m_cascades.data(), m_cascadeCount }; }
 
