@@ -39,15 +39,16 @@ float distanceToSurface(const glm::vec4& sphere, const glm::vec3& point) {
 
 }
 
-uint32_t computeVisibility(const Aabb& worldBounds, bool castShadows, bool skinned, const CullingFrusta& frusta) {
+uint32_t computeVisibility(const Aabb& worldBounds, bool castShadows, bool skinned, const Frustum& frustum, std::span<const Frustum> cascades) {
+  const auto cascadeCount = static_cast<uint32_t>(cascades.size());
   if (skinned) {
-    return visibleInCascade(frusta.cascadeCount) - 1u;
+    return visibleInCascade(cascadeCount) - 1u;
   }
 
-  uint32_t visibility = frusta.view.intersects(worldBounds) ? kVisibleInView : 0u;
+  uint32_t visibility = frustum.intersects(worldBounds) ? kVisibleInView : 0u;
   if (castShadows) {
-    for (uint32_t i = 0; i < frusta.cascadeCount; i++) {
-      if (frusta.cascades[i].intersects(worldBounds)) visibility |= visibleInCascade(i);
+    for (uint32_t i = 0; i < cascadeCount; i++) {
+      if (cascades[i].intersects(worldBounds)) visibility |= visibleInCascade(i);
     }
   }
   return visibility;

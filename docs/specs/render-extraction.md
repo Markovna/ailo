@@ -192,7 +192,8 @@ private:
   void prepareView(const RenderView&, const RenderSun&, const RenderEnvironment&);
   void prepareShadows(const RenderView&, const glm::vec3& sunDirection);
   void prepareLights(std::span<const RenderLight>, const Frustum& view, const glm::vec3& cameraPosition);
-  void prepareObjects(std::span<const RenderObject>, std::span<const glm::mat4> bones, const CullingFrusta&);
+  void prepareObjects(std::span<const RenderObject>, std::span<const glm::mat4> bones, const Frustum& view,
+                      std::span<const Frustum> cascades);
   void prepareSkybox(const RenderEnvironment&);
   void uploadFrameData();
   void shadowPass();
@@ -213,14 +214,10 @@ New `ailo/render/RenderPrep.{h,cpp}` with no `RenderAPI` dependency:
 inline constexpr uint32_t kVisibleInView = 1u << 0;
 constexpr uint32_t visibleInCascade(uint32_t cascade);
 
-struct CullingFrusta {
-  Frustum view;
-  std::array<Frustum, kMaxShadowCascades> cascades;
-  uint32_t cascadeCount = 0;
-};
-
+// `cascades` holds one frustum per active shadow cascade; its size is the cascade count.
 // Skinned objects are visible everywhere: their bind-pose bounds don't follow the animation.
-uint32_t computeVisibility(const Aabb& worldBounds, bool castShadows, bool skinned, const CullingFrusta&);
+uint32_t computeVisibility(const Aabb& worldBounds, bool castShadows, bool skinned, const Frustum& view,
+                           std::span<const Frustum> cascades);
 
 uint64_t makeSortKey(material::BlendingMode, float viewDepth);
 bool isBlendedSortKey(uint64_t);
@@ -297,7 +294,7 @@ fields.
 `render_prep_tests.cpp` (no GPU) covers:
 
 - `computeVisibility`: inside or outside the view, per-cascade bits, `castShadows = false` clears the cascade bits,
-  skinned objects get every bit.
+  skinned objects get every bit, only the cascades in the span are tested.
 - `makeSortKey`: opaque < masked < blended. Opaque and masked sort front to back, blended back to front. Negative
   depth clamps to 0.
 - `selectVisibleLights`: lights outside the frustum are dropped. Past `maxCount`, the nearest are kept, using the

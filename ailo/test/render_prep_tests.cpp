@@ -10,7 +10,9 @@
 #include "render/RenderPrep.h"
 #include "render/Renderable.h"
 
+#include <array>
 #include <cmath>
+#include <span>
 #include <vector>
 
 #include <glm/geometric.hpp>
@@ -31,45 +33,44 @@ Aabb box(const glm::vec3& center, float halfSize = 0.5f) {
 }
 
 // View: camera at the origin looking down -Z, 90 degree fov. Cascade 0 covers x in [-5, 5], cascade 1 x in [15, 25].
-CullingFrusta makeFrusta() {
-    CullingFrusta frusta;
-    frusta.view = Frustum(glm::perspective(glm::half_pi<float>(), 1.0f, 0.1f, 100.0f));
-    frusta.cascades[0] = Frustum(glm::ortho(-5.0f, 5.0f, -5.0f, 5.0f, 0.1f, 100.0f));
-    frusta.cascades[1] = Frustum(glm::ortho(15.0f, 25.0f, -5.0f, 5.0f, 0.1f, 100.0f));
-    frusta.cascadeCount = 2;
-    return frusta;
-}
+struct TestFrusta {
+    Frustum view = Frustum(glm::perspective(glm::half_pi<float>(), 1.0f, 0.1f, 100.0f));
+    std::array<Frustum, 2> cascades {
+        Frustum(glm::ortho(-5.0f, 5.0f, -5.0f, 5.0f, 0.1f, 100.0f)),
+        Frustum(glm::ortho(15.0f, 25.0f, -5.0f, 5.0f, 0.1f, 100.0f)),
+    };
+};
 
 void testVisibilityInsideView() {
-    const CullingFrusta frusta = makeFrusta();
-    CHECK_EQ(computeVisibility(box({ 0, 0, -10 }), true, false, frusta), kVisibleInView | visibleInCascade(0));
+    const TestFrusta frusta;
+    CHECK_EQ(computeVisibility(box({ 0, 0, -10 }), true, false, frusta.view, frusta.cascades), kVisibleInView | visibleInCascade(0));
 }
 
 void testVisibilityOutsideView() {
-    const CullingFrusta frusta = makeFrusta();
+    const TestFrusta frusta;
     // Right of the view frustum (x = 10 at z = -10), inside cascade 1 only.
-    CHECK_EQ(computeVisibility(box({ 20, 0, -10 }), true, false, frusta), visibleInCascade(1));
-    CHECK_EQ(computeVisibility(box({ 0, 0, 10 }), true, false, frusta), 0u);
+    CHECK_EQ(computeVisibility(box({ 20, 0, -10 }), true, false, frusta.view, frusta.cascades), visibleInCascade(1));
+    CHECK_EQ(computeVisibility(box({ 0, 0, 10 }), true, false, frusta.view, frusta.cascades), 0u);
 }
 
 void testVisibilityNoShadowCasting() {
-    const CullingFrusta frusta = makeFrusta();
-    CHECK_EQ(computeVisibility(box({ 0, 0, -10 }), false, false, frusta), kVisibleInView);
-    CHECK_EQ(computeVisibility(box({ 20, 0, -10 }), false, false, frusta), 0u);
+    const TestFrusta frusta;
+    CHECK_EQ(computeVisibility(box({ 0, 0, -10 }), false, false, frusta.view, frusta.cascades), kVisibleInView);
+    CHECK_EQ(computeVisibility(box({ 20, 0, -10 }), false, false, frusta.view, frusta.cascades), 0u);
 }
 
 void testVisibilitySkinned() {
-    const CullingFrusta frusta = makeFrusta();
+    const TestFrusta frusta;
     const uint32_t all = kVisibleInView | visibleInCascade(0) | visibleInCascade(1);
-    CHECK_EQ(computeVisibility(box({ 0, 0, 10 }), true, true, frusta), all);
-    CHECK_EQ(computeVisibility(box({ 0, 0, 10 }), false, true, frusta), all);
+    CHECK_EQ(computeVisibility(box({ 0, 0, 10 }), true, true, frusta.view, frusta.cascades), all);
+    CHECK_EQ(computeVisibility(box({ 0, 0, 10 }), false, true, frusta.view, frusta.cascades), all);
 }
 
 void testVisibilityIgnoresUnusedCascades() {
-    CullingFrusta frusta = makeFrusta();
-    frusta.cascadeCount = 1;
-    CHECK_EQ(computeVisibility(box({ 20, 0, -10 }), true, false, frusta), 0u);
-    CHECK_EQ(computeVisibility(box({ 0, 0, 10 }), true, true, frusta), kVisibleInView | visibleInCascade(0));
+    const TestFrusta frusta;
+    const std::span<const Frustum> firstCascade(frusta.cascades.data(), 1);
+    CHECK_EQ(computeVisibility(box({ 20, 0, -10 }), true, false, frusta.view, firstCascade), 0u);
+    CHECK_EQ(computeVisibility(box({ 0, 0, 10 }), true, true, frusta.view, firstCascade), kVisibleInView | visibleInCascade(0));
 }
 
 void testSortKeyOrder() {
@@ -105,7 +106,7 @@ RenderLight pointLight(const glm::vec3& position, float radius) {
 }
 
 void testSelectDropsCulledLights() {
-    const Frustum frustum = makeFrusta().view;
+    const Frustum frustum = TestFrusta{}.view;
     const std::vector<RenderLight> lights {
         pointLight({ 0, 0, -10 }, 1.0f),
         pointLight({ 0, 0, 10 }, 1.0f),
@@ -117,7 +118,7 @@ void testSelectDropsCulledLights() {
 }
 
 void testSelectKeepsNearest() {
-    const Frustum frustum = makeFrusta().view;
+    const Frustum frustum = TestFrusta{}.view;
     const std::vector<RenderLight> lights {
         pointLight({ 0, 0, -8 }, 1.0f),   // surface 7 away
         pointLight({ 0, 0, -40 }, 1.0f),  // 39
@@ -136,7 +137,7 @@ void testSelectKeepsNearest() {
 
 void testSelectNoLights() {
     std::vector<uint32_t> visible { 1 };
-    selectVisibleLights({}, makeFrusta().view, glm::vec3(0.0f), 4, visible);
+    selectVisibleLights({}, TestFrusta{}.view, glm::vec3(0.0f), 4, visible);
     CHECK(visible.empty());
 }
 

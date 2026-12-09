@@ -77,6 +77,18 @@ Renderer::Renderer(RenderAPI* renderApi, AssetServer& server, AssetStorage<Mater
   m_dummyBonesBuffer = backend->createBuffer(BufferBinding::UNIFORM, sizeof(BonesUniform));
 
   m_tonemapMaterial = MaterialInstance::create(materialInstances, server, *m_renderAPI, server.load<Material>(materials::kTonemap));
+
+  const uint32_t tileSize = m_settings.shadowMapSize;
+  const uint32_t atlasSize = tileSize * kShadowAtlasTiles;
+
+  m_shadowMapTexture = backend->createTexture(
+      TextureType::Texture2D, TextureFormat::DEPTH32F,
+      TextureUsage::Sampled | TextureUsage::DepthStencilAttachment,
+      atlasSize, atlasSize);
+
+  m_shadowMapRenderTarget = backend->createRenderTarget({}, m_shadowMapTexture, atlasSize, atlasSize);
+
+  m_viewDescriptorSet.setTexture(*backend, std::to_underlying(PerViewDescriptorBindings::SHADOW_MAP), m_shadowMapTexture, kShadowSampler);
 }
 
 Renderer::~Renderer() = default;
@@ -114,20 +126,6 @@ void Renderer::shadowPass() {
   RenderAPI* backend = m_renderAPI;
 
   const uint32_t tileSize = m_settings.shadowMapSize;
-  const uint32_t atlasSize = tileSize * kShadowAtlasTiles;
-
-  if (!m_shadowMapTexture) {
-    m_shadowMapTexture = backend->createTexture(
-        TextureType::Texture2D, TextureFormat::DEPTH32F,
-        TextureUsage::Sampled | TextureUsage::DepthStencilAttachment,
-        atlasSize, atlasSize);
-  }
-  m_viewDescriptorSet.setTexture(*backend, std::to_underlying(PerViewDescriptorBindings::SHADOW_MAP), m_shadowMapTexture, kShadowSampler);
-
-  if (!m_shadowMapRenderTarget) {
-    m_shadowMapRenderTarget = backend->createRenderTarget(
-        {}, m_shadowMapTexture, atlasSize, atlasSize);
-  }
 
   RenderPassDescription shadowPassDesc {};
   shadowPassDesc.depth = { vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eStore };
@@ -306,15 +304,15 @@ void Renderer::prepare(const RenderScene& scene) {
   prepareView(scene.view, scene.sun, scene.environment);
   prepareShadows(scene.view, scene.sun.direction);
 
-  CullingFrusta frusta { .view = Frustum(scene.view.projection * scene.view.view) };
+  Frustum view = Frustum(scene.view.projection * scene.view.view);
   const auto cascades = m_shadowMapManager.cascades();
-  frusta.cascadeCount = static_cast<uint32_t>(cascades.size());
+  std::array<Frustum, kMaxShadowCascades> cascadesFrustum;
   for (size_t i = 0; i < cascades.size(); i++) {
-    frusta.cascades[i] = Frustum(cascades[i].viewProjection);
+    cascadesFrustum[i] = Frustum(cascades[i].viewProjection);
   }
 
-  prepareLights(scene.lights, scene.view, frusta.view);
-  prepareObjects(scene.objects, scene.view.view, frusta);
+  prepareLights(scene.lights, scene.view, view);
+  prepareObjects(scene.objects, scene.view.view, view, { cascadesFrustum.data(), cascades.size() });
   prepareSkybox(scene.environment);
   uploadFrameData();
 }
@@ -359,7 +357,7 @@ void Renderer::prepareLights(std::span<const RenderLight> lights, const RenderVi
   m_perViewUniformBufferData.flags = m_settings.froxels.visualize ? std::to_underlying(ViewFlags::VisualizeFroxels) : 0u;
 }
 
-void Renderer::prepareObjects(std::span<const RenderObject> objects, const glm::mat4& view, const CullingFrusta& frusta) {
+void Renderer::prepareObjects(std::span<const RenderObject> objects, const glm::mat4& view, const Frustum& frustum, std::span<const Frustum> cascades) {
   auto& backend = *m_renderAPI;
 
   // One extra slot for the skybox's (identity) object uniforms.
@@ -389,7 +387,7 @@ void Renderer::prepareObjects(std::span<const RenderObject> objects, const glm::
     const glm::mat4& model = object.model;
 
     const Aabb bounds = skinned ? Aabb {} : mesh->bounds.transformed(model);
-    const uint32_t visibility = computeVisibility(bounds, object.castShadows, skinned, frusta);
+    const uint32_t visibility = computeVisibility(bounds, object.castShadows, skinned, frustum, cascades);
     if (!visibility) continue;
     const glm::vec3 center = skinned ? glm::vec3(model[3]) : bounds.center();
 

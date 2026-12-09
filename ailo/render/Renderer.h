@@ -237,7 +237,7 @@ private:
   void prepareView(const RenderView& view, const RenderSun& sun, const RenderEnvironment& environment);
   void prepareShadows(const RenderView& view, const glm::vec3& sunDirection);
   void prepareLights(std::span<const RenderLight> lights, const RenderView& view, const Frustum& viewFrustum);
-  void prepareObjects(std::span<const RenderObject> objects, const glm::mat4& view, const CullingFrusta& frusta);
+  void prepareObjects(std::span<const RenderObject> objects, const glm::mat4& view, const Frustum& frustum, std::span<const Frustum> cascades);
   void prepareSkybox(const RenderEnvironment& environment);
   void uploadFrameData();
   void shadowPass();

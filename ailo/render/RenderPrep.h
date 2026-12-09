@@ -34,14 +34,8 @@ constexpr uint32_t visibleInCascade(uint32_t cascade) {
   return 1u << (cascade + 1);
 }
 
-struct CullingFrusta {
-  Frustum view;
-  std::array<Frustum, kMaxShadowCascades> cascades;
-  uint32_t cascadeCount = 0;
-};
-
 // Skinned objects are visible everywhere: their bind-pose bounds don't follow the animation.
-uint32_t computeVisibility(const Aabb& worldBounds, bool castShadows, bool skinned, const CullingFrusta& frusta);
+uint32_t computeVisibility(const Aabb& worldBounds, bool castShadows, bool skinned, const Frustum& frustum, std::span<const Frustum> cascades);
 
 // Opaque, then masked, then blended. Opaque and masked sort front to back, blended back to front.
 uint64_t makeSortKey(material::BlendingMode blending, float viewDepth);
