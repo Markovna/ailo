@@ -43,12 +43,15 @@ Problems with this:
 
 ## Goals
 
-- Exactly one place, `extractRenderScene`, reads ECS components for rendering.
+- Exactly one place, `RenderPlugin::render` with the `extract*` functions, reads ECS components for rendering.
 - `Renderer.h` / `Renderer.cpp` include no `ecs/` headers and take no `Scene`, `Query` or component types.
 - `prepare()` becomes a sequence of small stages with plain inputs.
 - The pure CPU logic lives in free functions that unit tests can call without a GPU.
 - `Renderable` holds no renderer-owned GPU state.
 - Rendering output stays the same in every phase.
+- No new per-frame heap allocations. `RenderScene` and the Renderer's scratch containers are members that keep
+  their capacity across frames, and helpers such as `selectVisibleLights` write into caller-owned storage instead
+  of allocating their own.
 
 ## Non-goals
 
@@ -64,8 +67,8 @@ Problems with this:
 ```
 Stage::Render
   RenderPlugin::render
-    extractRenderScene(cameras, renderables, lights, scene, window) -> RenderScene&
-    Renderer::render(swapChain, const RenderScene&)
+    RenderView from the first camera; RenderScene::extractEnvironment / extractLights / extractObjects
+    Renderer::render(swapChain, RenderScene&, const RenderView&)
       prepare:  prepareView -> prepareShadows -> prepareLights -> prepareObjects -> prepareSkybox -> uploadFrameData
       record:   shadowPass -> colorPass -> tonemapPass -> overlay passes
 ```
@@ -87,18 +90,6 @@ struct RenderView {
   float exposure = 1.0f;
   // Empty means the swapchain's current image.
   RenderTargetHandle renderTarget {};
-};
-
-struct RenderSun {
-  glm::vec3 direction = glm::vec3(0.0f, 1.0f, 0.0f); // as SceneLighting::lightDirection
-  glm::vec3 color = glm::vec3(1.0f);
-  float intensity = 1.0f;
-};
-
-struct RenderEnvironment {
-  const IndirectLight* indirectLight = nullptr; // null: black IBL fallback
-  float iblIntensity = 1.0f;
-  AssetPtr<Texture> skybox;                     // empty: no skybox pass
 };
 
 struct RenderLight {
@@ -126,10 +117,14 @@ struct RenderObject {
   bool skinned() const { return boneOffset != kNoBones; }
 };
 
+// Independent of the view, so one scene can be rendered from several views.
 struct RenderScene {
-  RenderView view;
-  RenderSun sun;
-  RenderEnvironment environment;
+  glm::vec3 sunDirection = glm::vec3(0.0f, 1.0f, 0.0f); // as SceneLighting::lightDirection
+  glm::vec3 sunColor = glm::vec3(1.0f);
+  float sunIntensity = 1.0f;
+  const IndirectLight* indirectLight = nullptr; // null: black IBL fallback
+  float iblIntensity = 1.0f;
+  const AssetPtr<Texture>* skybox = nullptr;    // null: no skybox pass
   std::vector<RenderLight> lights;
   std::vector<RenderObject> objects;
   std::vector<glm::mat4> bones;
@@ -149,26 +144,23 @@ struct RenderScene {
 
 ### Extraction
 
-New file `ailo/render/RenderExtract.{h,cpp}`:
+Members of `RenderScene`, in `ailo/render/RenderScene.cpp`:
 
 ```cpp
-// Returns false when there is nothing to render (no camera).
-bool extractRenderScene(RenderScene& out, Scene& scene,
-                        Query<Camera, TransformComponent> cameras,
-                        Query<Renderable, Exclude<Disabled>> renderables,
-                        glm::ivec2 extent);
+void extractEnvironment(const SceneLighting*, const Skybox*);
+void extractLights(Scene&);
+void extractObjects(Scene&);
 ```
 
-It does the following:
+`RenderPlugin::render` clears the scene, takes the first camera from the query and calls them in that order:
 
-- **View**: takes the first camera, as `RenderPlugin::render` does today, and fills `RenderView` from the camera
-  and the inverse world transform.
-- **Sun / environment**: reads `SceneLighting` and `Skybox` from the camera entity. A missing `SceneLighting` uses
+- **View**: the plugin fills `RenderView` itself from the camera and the inverse world transform. With no camera the view is identity.
+- **Sun / environment**: the plugin passes `SceneLighting` and `Skybox` from the camera entity. A missing `SceneLighting` uses
   the `SceneLighting{}` defaults, which replaces the function-local static in `prepare()`.
 - **Lights**: `scene.view<PointLight, TransformComponent>()` and `scene.view<SpotLight, TransformComponent>()`.
   Spot direction = world rotation * (0, 0, -1). `Scene::view` already excludes `Disabled`, so the explicit checks go.
 - **Objects**: model matrix = world transform, or identity if there is no `TransformComponent`. Skipping disabled
-  entities with `Exclude<Disabled>` is now fine, because the Renderer sizes buffers from `objects.size()`.
+  entities through `Scene::view` (which excludes `Disabled`) is now fine, because the Renderer sizes buffers from `objects.size()`.
 - **Skinning** (phase 3): runs `computeBoneMatrices` into `out.bones` and sets `boneOffset`. This replaces
   `RenderPlugin::updateSkinning`.
 
@@ -179,7 +171,7 @@ Extraction does no culling, sorting or GPU work.
 ```cpp
 class Renderer {
 public:
-  void render(const Unique<gpu::SwapChain>& swapChain, const RenderScene& scene);
+  void render(const Unique<gpu::SwapChain>& swapChain, RenderScene& scene, const RenderView& view);
   void addOverlayPass(OverlayPass pass);
 
   TextureHandle getShadowMapTexture() const;
@@ -188,13 +180,13 @@ public:
 
 private:
   bool beginFrame(const SwapChainHandle&);
-  void prepare(const RenderScene&);
-  void prepareView(const RenderView&, const RenderSun&, const RenderEnvironment&);
+  void prepare(RenderScene&, const RenderView&);
+  void prepareView(const RenderScene&, const RenderView&);
   void prepareShadows(const RenderView&, const glm::vec3& sunDirection);
   void prepareLights(std::span<const RenderLight>, const Frustum& view, const glm::vec3& cameraPosition);
   void prepareObjects(std::span<const RenderObject>, std::span<const glm::mat4> bones, const Frustum& view,
                       std::span<const Frustum> cascades);
-  void prepareSkybox(const RenderEnvironment&);
+  void prepareSkybox(const AssetPtr<Texture>* skybox);
   void uploadFrameData();
   void shadowPass();
   void colorPass();
@@ -256,7 +248,7 @@ Each phase builds, runs and can be landed on its own.
 
 ### Phase 1: introduce extraction
 
-- Add `RenderScene.h`, `RenderExtract.{h,cpp}`. Move the camera loop out of `RenderPlugin::render`.
+- Add `RenderScene.{h,cpp}`. Move the camera loop out of `RenderPlugin::render`.
 - Change `Renderer::render` to take `const RenderScene&`. `prepare()` reads from it but keeps its current single-
   function structure.
 - Replace `ViewInfo` with `RenderView` everywhere, including `ShadowMapManager::update`.
@@ -301,7 +293,7 @@ fields.
   distance to the sphere surface.
 - `toLightUniform` / `toFroxelLight`: point falloff = 1 / radius², spot scale/offset and angle clamping match today's
   values.
-- `extractRenderScene` with an in-memory `Scene` (no GPU): disabled entities are skipped, a missing transform gives
+- The `extract*` functions with an in-memory `Scene` (no GPU): disabled entities are skipped, a missing transform gives
   identity, a missing `SceneLighting` gives the defaults, spot direction follows the rotation.
 
 Manual: run sandbox, sponza and animations once each after every phase and compare with the previous build. Toggle

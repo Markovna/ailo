@@ -5,7 +5,6 @@
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
-
 #include <entt/entt.hpp>
 
 #include "ecs/Scene.h"

@@ -19,9 +19,9 @@ struct WindowSwapChain {
 //            Texture (.tex, or an image: .png, .jpg, .jpeg, .tga, .bmp, .hdr), Material (.mat), Model
 //            (.model) and IndirectLight (.light).
 // Window:   Creates the WindowSwapChain when the window's surface is created, and releases it when the surface is lost.
-// Render:   Uploads the bone matrices of skinned Renderables from their Skeletons, then extracts a RenderScene
-//           (extractRenderScene: view from the first entity with Camera + TransformComponent, identity view if none)
-//           and passes it to Renderer::render, which draws to the WindowSwapChain.
+// Render:   Uploads the bone matrices of skinned Renderables from their Skeletons, then extracts a RenderScene and a
+//           RenderView (from the first entity with Camera + TransformComponent, identity view if none) and passes them
+//           to Renderer::render, which draws to the WindowSwapChain.
 // Teardown: the World clears the scene, then destroys resources in reverse insertion order: the Renderer and the
 //           DefaultAssets (dropping their asset references), the asset storages, the WindowSwapChain and finally ~RenderAPI, which waits
 //           for the GPU and destroys the device (a shared device is left to its creator, whose resources must

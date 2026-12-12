@@ -53,6 +53,18 @@ enum class ViewFlags : uint32_t {
 static_assert(Froxelizer::kMaxFroxelCount == 4096 && Froxelizer::kRecordBufferSize == 16384,
               "must match FROXEL_BUFFER_ENTRY_COUNT and FROXEL_RECORD_BUFFER_SIZE in common_uniforms.glsl");
 
+struct LightUniform {
+  glm::vec4 lightPositionFalloff;
+  glm::vec4 lightColorIntensity;
+  glm::vec3 direction;
+  uint32_t type; // 0-point, 1-spot
+  glm::vec2 scaleOffset; // spot light only
+  float __padding0;
+  float __padding1;
+};
+
+LightUniform toLightUniform(const RenderLight& light);
+
 struct ShadowCascadeUniform {
   alignas(16) glm::mat4 lightFromWorld;
   // Cascade tile in the atlas: uv * xy + zw.
@@ -217,8 +229,7 @@ public:
            const RendererSettings& settings = {});
   ~Renderer();
 
-  // Renders into scene.view.renderTarget if it's set, otherwise into the swapchain's current image.
-  void render(const Unique<gpu::SwapChain>& swapChain, const RenderScene& scene);
+  void render(const Unique<gpu::SwapChain>& swapChain, RenderScene& scene, const RenderView& view);
 
   // Passes recorded after the scene passes, in registration order (e.g. UI). Each pass begins its own render pass
   // on the given target.
@@ -233,12 +244,12 @@ private:
   using PerObjectUniformBufferData = std::vector<PerObjectUniforms>;
 
   bool beginFrame(const SwapChainHandle& swapChain);
-  void prepare(const RenderScene& scene);
-  void prepareView(const RenderView& view, const RenderSun& sun, const RenderEnvironment& environment);
+  void prepare(RenderScene& scene, const RenderView& view);
+  void prepareView(const RenderScene& scene, const RenderView& view);
   void prepareShadows(const RenderView& view, const glm::vec3& sunDirection);
-  void prepareLights(std::span<const RenderLight> lights, const RenderView& view, const Frustum& viewFrustum);
+  void prepareLights(std::span<RenderLight> lights, const RenderView& view, const Frustum& viewFrustum);
   void prepareObjects(std::span<const RenderObject> objects, const glm::mat4& view, const Frustum& frustum, std::span<const Frustum> cascades);
-  void prepareSkybox(const RenderEnvironment& environment);
+  void prepareSkybox(const AssetPtr<Texture>* skybox);
   void uploadFrameData();
   void shadowPass();
   void colorPass();
@@ -291,7 +302,7 @@ private:
 
   Unique<gpu::Buffer> m_dummyBonesBuffer;
 
-  std::vector<uint32_t> m_visibleLights;
+  std::vector<float> m_lightDistances;
   std::vector<FroxelLight> m_froxelLights;
   Froxelizer m_froxelizer;
   Unique<gpu::Buffer> m_froxelBufferHandle;

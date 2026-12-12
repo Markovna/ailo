@@ -1,13 +1,13 @@
 #include "Testing.h"
 
 #include "common/BoundingSphere.h"
-#include "ecs/Camera.h"
 #include "ecs/Lights.h"
 #include "ecs/Scene.h"
 #include "ecs/SceneLighting.h"
 #include "ecs/Transform.h"
-#include "render/RenderExtract.h"
+#include "render/RenderScene.h"
 #include "render/RenderPrep.h"
+#include "render/Renderer.h"
 #include "render/Renderable.h"
 
 #include <array>
@@ -102,43 +102,56 @@ void testSortKeyNegativeDepth() {
 }
 
 RenderLight pointLight(const glm::vec3& position, float radius) {
-    return { .type = RenderLight::Type::Point, .position = position, .radius = radius };
+    return {
+        .type = RenderLight::Type::Point,
+        .position = position,
+        .radius = radius,
+        .sphere = boundingSphere(position, radius),
+    };
+}
+
+std::vector<float> zPositions(std::span<const RenderLight> lights) {
+    std::vector<float> result;
+    for (const RenderLight& light : lights) result.push_back(light.position.z);
+    return result;
 }
 
 void testSelectDropsCulledLights() {
     const Frustum frustum = TestFrusta{}.view;
-    const std::vector<RenderLight> lights {
-        pointLight({ 0, 0, -10 }, 1.0f),
-        pointLight({ 0, 0, 10 }, 1.0f),
-        pointLight({ 0, 0, -50 }, 1.0f),
+    std::vector<RenderLight> lights {
+        pointLight({ 0, 0, 10 }, 1.0f),  // culled
+        pointLight({ 0, 0, -50 }, 1.0f), // surface 49 away
+        pointLight({ 0, 0, 20 }, 1.0f),  // culled
+        pointLight({ 0, 0, -10 }, 1.0f), // 9
     };
-    std::vector<uint32_t> visible { 7, 8, 9 };
-    selectVisibleLights(lights, frustum, glm::vec3(0.0f), 16, visible);
-    CHECK_EQ(visible, (std::vector<uint32_t> { 0, 2 }));
+    std::vector<float> scratch { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f };
+    REQUIRE_EQ(selectVisibleLights(lights, frustum, glm::vec3(0.0f), 16, scratch), 2u);
+    CHECK_EQ(zPositions(std::span(lights).first(2)), (std::vector<float> { -10.0f, -50.0f }));
+    CHECK_EQ(lights.size(), 4u);
 }
 
 void testSelectKeepsNearest() {
     const Frustum frustum = TestFrusta{}.view;
-    const std::vector<RenderLight> lights {
+    const std::vector<RenderLight> source {
         pointLight({ 0, 0, -8 }, 1.0f),   // surface 7 away
         pointLight({ 0, 0, -40 }, 1.0f),  // 39
         pointLight({ 0, 0, -20 }, 15.0f), // 5: nearest by surface, farthest by center but one
         pointLight({ 0, 0, 30 }, 1.0f),   // culled
     };
-    std::vector<uint32_t> visible;
-    selectVisibleLights(lights, frustum, glm::vec3(0.0f), 2, visible);
-    REQUIRE_EQ(visible.size(), 2u);
-    const bool expected = (visible[0] == 2 && visible[1] == 0) || (visible[0] == 0 && visible[1] == 2);
-    CHECK(expected);
+    std::vector<float> scratch;
 
-    selectVisibleLights(lights, frustum, glm::vec3(0.0f), 1, visible);
-    CHECK_EQ(visible, (std::vector<uint32_t> { 2 }));
+    std::vector<RenderLight> lights = source;
+    REQUIRE_EQ(selectVisibleLights(lights, frustum, glm::vec3(0.0f), 2, scratch), 2u);
+    CHECK_EQ(zPositions(std::span(lights).first(3)), (std::vector<float> { -20.0f, -8.0f, -40.0f }));
+
+    lights = source;
+    REQUIRE_EQ(selectVisibleLights(lights, frustum, glm::vec3(0.0f), 1, scratch), 1u);
+    CHECK_EQ(lights[0].position.z, -20.0f);
 }
 
 void testSelectNoLights() {
-    std::vector<uint32_t> visible { 1 };
-    selectVisibleLights({}, TestFrusta{}.view, glm::vec3(0.0f), 4, visible);
-    CHECK(visible.empty());
+    std::vector<float> scratch { 1.0f };
+    CHECK_EQ(selectVisibleLights({}, TestFrusta{}.view, glm::vec3(0.0f), 4, scratch), 0u);
 }
 
 void testPointLightUniform() {
@@ -157,13 +170,16 @@ void testPointLightUniform() {
 }
 
 RenderLight spotLight(float inner, float outer) {
+    const glm::vec3 position(1, 0, 0);
+    const glm::vec3 direction(0, -1, 0);
     return {
         .type = RenderLight::Type::Spot,
-        .position = { 1, 0, 0 },
-        .direction = { 0, -1, 0 },
+        .position = position,
+        .direction = direction,
         .radius = 4.0f,
         .innerAngle = inner,
         .outerAngle = outer,
+        .sphere = boundingSphere(position, direction, 4.0f, outer),
     };
 }
 
@@ -202,7 +218,7 @@ void testSpotLightAngleClamping() {
 void testSpotFroxelLight() {
     const RenderLight light = spotLight(0.2f, 0.5f);
     const FroxelLight froxel = toFroxelLight(light);
-    CHECK_EQ(froxel.sphere, boundingSphere(light.position, light.direction, light.radius, light.outerAngle));
+    CHECK_EQ(froxel.sphere, light.sphere);
     CHECK(near(froxel.position, light.position));
     CHECK(near(froxel.direction, light.direction));
     CHECK_NEAR(froxel.invSin, 1.0f / std::sin(0.5f), 1e-5f);
@@ -211,29 +227,14 @@ void testSpotFroxelLight() {
 
 struct ExtractFixture {
     Scene scene;
-    entt::entity camera;
-
-    ExtractFixture() {
-        camera = scene.addEntity();
-        scene.addComponent<Camera>(camera);
-        scene.addComponent<TransformComponent>(camera, Transform { .position = { 0, 1, 5 } });
-    }
 
     RenderScene extract() {
-        Query<Renderable, Exclude<Disabled>> renderables(scene.registry());
-        Query<Camera, TransformComponent> cameras(scene.registry());
         RenderScene out;
-        extractRenderScene(scene, renderables, cameras, glm::ivec2(800, 600), out);
+        out.extractLights(scene);
+        out.extractObjects(scene);
         return out;
     }
 };
-
-void testExtractView() {
-    ExtractFixture fixture;
-    const RenderScene out = fixture.extract();
-    CHECK_EQ(out.view.extent, glm::ivec2(800, 600));
-    CHECK(near(glm::vec3(glm::inverse(out.view.view)[3]), glm::vec3(0, 1, 5)));
-}
 
 void testExtractSkipsDisabled() {
     ExtractFixture fixture;
@@ -255,7 +256,8 @@ void testExtractSkipsDisabled() {
     const RenderScene out = fixture.extract();
     REQUIRE_EQ(out.objects.size(), 1u);
     CHECK_EQ(out.objects[0].debugId, entt::to_integral(enabled));
-    CHECK_EQ(out.lights.size(), 1u);
+    REQUIRE_EQ(out.lights.size(), 1u);
+    CHECK_EQ(out.lights[0].sphere, glm::vec4(0.0f, 0.0f, 0.0f, PointLight {}.radius));
 }
 
 void testExtractMissingTransform() {
@@ -282,30 +284,30 @@ void testExtractMissingTransform() {
 }
 
 void testExtractLightingDefaults() {
-    ExtractFixture fixture;
-    const RenderScene out = fixture.extract();
+    RenderScene out;
+    out.extractEnvironment(nullptr, nullptr);
     const SceneLighting defaults {};
-    CHECK(near(out.sun.direction, defaults.lightDirection));
-    CHECK(near(out.sun.color, defaults.color));
-    CHECK_EQ(out.sun.intensity, defaults.sunIntensity);
-    CHECK_EQ(out.environment.iblIntensity, defaults.iblIntensity);
-    CHECK(out.environment.indirectLight == nullptr);
-    CHECK(out.environment.skybox == nullptr);
+    CHECK(near(out.sunDirection, defaults.lightDirection));
+    CHECK(near(out.sunColor, defaults.color));
+    CHECK_EQ(out.sunIntensity, defaults.sunIntensity);
+    CHECK_EQ(out.iblIntensity, defaults.iblIntensity);
+    CHECK(out.indirectLight == nullptr);
+    CHECK(out.skybox == nullptr);
 }
 
 void testExtractLighting() {
-    ExtractFixture fixture;
-    fixture.scene.addComponent<SceneLighting>(fixture.camera, SceneLighting {
+    const SceneLighting lighting {
         .lightDirection = { 0, -1, 0 },
         .sunIntensity = 3.0f,
         .color = { 1, 0.5f, 0.25f },
         .iblIntensity = 0.5f,
-    });
-    const RenderScene out = fixture.extract();
-    CHECK(near(out.sun.direction, glm::vec3(0, -1, 0)));
-    CHECK(near(out.sun.color, glm::vec3(1, 0.5f, 0.25f)));
-    CHECK_EQ(out.sun.intensity, 3.0f);
-    CHECK_EQ(out.environment.iblIntensity, 0.5f);
+    };
+    RenderScene out;
+    out.extractEnvironment(&lighting, nullptr);
+    CHECK(near(out.sunDirection, glm::vec3(0, -1, 0)));
+    CHECK(near(out.sunColor, glm::vec3(1, 0.5f, 0.25f)));
+    CHECK_EQ(out.sunIntensity, 3.0f);
+    CHECK_EQ(out.iblIntensity, 0.5f);
 }
 
 void testExtractSpotDirection() {
@@ -328,6 +330,9 @@ void testExtractSpotDirection() {
     CHECK_EQ(light.radius, 6.0f);
     CHECK_EQ(light.innerAngle, 0.1f);
     CHECK_EQ(light.outerAngle, 0.3f);
+    const glm::vec4 sphere = boundingSphere(glm::vec3(1, 2, 3), glm::vec3(-1, 0, 0), 6.0f, 0.3f);
+    CHECK(near(glm::vec3(light.sphere), glm::vec3(sphere)));
+    CHECK_NEAR(light.sphere.w, sphere.w, 1e-6f);
 }
 
 }
@@ -348,7 +353,6 @@ void runRenderPrepTests() {
     ailo::test::run("render_prep/testSpotLightUniform", testSpotLightUniform);
     ailo::test::run("render_prep/testSpotLightAngleClamping", testSpotLightAngleClamping);
     ailo::test::run("render_prep/testSpotFroxelLight", testSpotFroxelLight);
-    ailo::test::run("render_prep/testExtractView", testExtractView);
     ailo::test::run("render_prep/testExtractSkipsDisabled", testExtractSkipsDisabled);
     ailo::test::run("render_prep/testExtractMissingTransform", testExtractMissingTransform);
     ailo::test::run("render_prep/testExtractLightingDefaults", testExtractLightingDefaults);

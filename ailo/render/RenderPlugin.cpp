@@ -9,11 +9,12 @@
 #include "Material.h"
 #include "Model.h"
 #include "RenderAPI.h"
-#include "RenderExtract.h"
 #include "Texture.h"
 #include "app/App.h"
 #include "assets/AssetPlugin.h"
+#include "Skybox.h"
 #include "ecs/Camera.h"
+#include "ecs/SceneLighting.h"
 #include "ecs/Transform.h"
 #include "platform/PlatformPlugin.h"
 #include "render/model/ModelPackage.h"
@@ -28,6 +29,11 @@ static_assert(BonesUniform::kMaxBones == model::kMaxSkinBones);
 
 struct SkinningScratch {
     std::vector<glm::mat4> bones;
+};
+
+struct RenderFrame {
+    RenderScene scene;
+    RenderView view;
 };
 
 // In the Render stage so that it sees the poses every PostUpdate system wrote, whatever the plugin order.
@@ -57,16 +63,42 @@ void updateSkinning(Scene& scene, RenderAPI& api, Query<Renderable, Exclude<Disa
     }
 }
 
-void render(Renderer& renderer, Scene& scene, Query<Renderable, Exclude<Disabled>> renderables,
-            Query<Camera, TransformComponent> cameras, const Window& window, WindowSwapChain& swapChain,
-            Local<RenderScene> renderScene) {
+void render(Renderer& renderer, Scene& scene, Query<Camera, TransformComponent> cameras, const Window& window,
+            WindowSwapChain& swapChain, Local<RenderFrame> frame) {
     if (!window.isRenderable() || !swapChain.swapChain) {
         return;
     }
 
     const auto [width, height] = window.framebufferSize();
-    extractRenderScene(scene, renderables, cameras, { width, height }, *renderScene);
-    renderer.render(swapChain.swapChain, *renderScene);
+    const glm::ivec2 extent(width, height);
+    RenderScene& renderScene = frame->scene;
+    RenderView& view = frame->view;
+    renderScene.clear();
+
+    const SceneLighting* lighting = nullptr;
+    const Skybox* skybox = nullptr;
+    if (const auto it = cameras.begin(); it != cameras.end()) {
+        const Entity camera = *it;
+        const Camera& cameraComponent = cameras.get<Camera>(camera);
+        view = {
+            .extent = extent,
+            .projection = cameraComponent.projection(static_cast<float>(width) / static_cast<float>(height)),
+            .view = glm::inverse(cameras.get<TransformComponent>(camera).world().toMatrix()),
+            .nearPlane = cameraComponent.nearPlane,
+            .farPlane = cameraComponent.farPlane,
+            .exposure = cameraComponent.exposure,
+        };
+        lighting = scene.tryGet<SceneLighting>(camera);
+        skybox = scene.tryGet<Skybox>(camera);
+    } else {
+        view = { .extent = extent };
+    }
+
+    renderScene.extractEnvironment(lighting, skybox);
+    renderScene.extractLights(scene);
+    renderScene.extractObjects(scene);
+
+    renderer.render(swapChain.swapChain, frame->scene, frame->view);
 }
 
 }

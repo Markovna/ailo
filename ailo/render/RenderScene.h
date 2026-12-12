@@ -7,6 +7,7 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 #include "RenderPrimitive.h"
 #include "assets/AssetServer.h"
@@ -15,9 +16,12 @@ namespace ailo {
 
 class DescriptorSet;
 class MaterialInstance;
+class Scene;
 class Texture;
 struct IndirectLight;
 struct Mesh;
+struct SceneLighting;
+struct Skybox;
 
 struct RenderView {
   // Rendering resolution. May differ from the swapchain's, to which the result is scaled.
@@ -29,20 +33,6 @@ struct RenderView {
   float exposure = 1.0f;
   // Where the final image goes. Left empty, the swapchain's current image is used; a headless swapchain needs one.
   RenderTargetHandle renderTarget {};
-};
-
-struct RenderSun {
-  // The direction the light travels.
-  glm::vec3 direction = glm::vec3(0.0f, 1.0f, 0.0f);
-  glm::vec3 color = glm::vec3(1.0f);
-  float intensity = 1.0f;
-};
-
-struct RenderEnvironment {
-  const IndirectLight* indirectLight = nullptr;
-  float iblIntensity = 1.0f;
-  // Null draws no sky.
-  const AssetPtr<Texture>* skybox = nullptr;
 };
 
 struct RenderLight {
@@ -58,6 +48,8 @@ struct RenderLight {
   // Spot only, half-angles in radians.
   float innerAngle = 0.0f;
   float outerAngle = 0.0f;
+  // World space, xyz center, w radius. Set by extraction; culling, sorting and froxelization all read it.
+  glm::vec4 sphere = glm::vec4(0.0f);
 };
 
 struct RenderObject {
@@ -76,23 +68,32 @@ struct RenderObject {
   bool skinned() const { return boneDescriptorSet != nullptr; }
 };
 
-// What the Renderer draws in one frame, extracted from the ECS. The pointers and spans refer to ECS components and
-// assets, so it is only valid until the scene changes: fill it and render it in the same system.
 struct RenderScene {
-  RenderView view;
-  RenderSun sun;
-  RenderEnvironment environment;
+  glm::vec3 sunDirection = glm::vec3(0.0f, 1.0f, 0.0f);
+  glm::vec3 sunColor = glm::vec3(1.0f);
+  float sunIntensity = 1.0f;
+  const IndirectLight* indirectLight = nullptr;
+  float iblIntensity = 1.0f;
+  const AssetPtr<Texture>* skybox = nullptr;
   std::vector<RenderLight> lights;
   std::vector<RenderObject> objects;
 
   // Keeps the vectors' capacity.
   void clear() {
-    view = {};
-    sun = {};
-    environment = {};
+    sunDirection = glm::vec3(0.0f, 1.0f, 0.0f);
+    sunColor = glm::vec3(1.0f);
+    sunIntensity = 1.0f;
+    indirectLight = nullptr;
+    iblIntensity = 1.0f;
+    skybox = nullptr;
     lights.clear();
     objects.clear();
   }
+
+  // A null lighting uses the SceneLighting defaults; a null or empty skybox draws no sky.
+  void extractEnvironment(const SceneLighting* lighting, const Skybox* skybox);
+  void extractLights(Scene& scene);
+  void extractObjects(Scene& scene);
 };
 
 }

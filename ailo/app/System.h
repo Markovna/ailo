@@ -6,11 +6,14 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <entt/entt.hpp>
 
 #include "World.h"
 #include "common/move_only_function.h"
 
 namespace ailo {
+
+class Scene;
 
 template<typename...>
 inline constexpr bool always_false = false;
