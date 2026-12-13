@@ -95,9 +95,6 @@ Renderer::Renderer(RenderAPI* renderApi, AssetServer& server, AssetStorage<Mater
     descriptorSet.setBuffer(*backend, std::to_underlying(PerViewDescriptorBindings::FROXEL_RECORDS), m_recordBufferHandle);
   }
 
-  m_skyboxMaterial = MaterialInstance::create(materialInstances, server, *m_renderAPI, server.load<Material>(materials::kSkybox));
-  m_skyboxMesh = server.load<Mesh>(meshes::kFullScreenTriangle);
-
   m_dummyBonesBuffer = backend->createBuffer(BufferBinding::UNIFORM, sizeof(BonesUniform));
 
   m_tonemapMaterial = MaterialInstance::create(materialInstances, server, *m_renderAPI, server.load<Material>(materials::kTonemap));
@@ -207,40 +204,28 @@ void Renderer::colorPass() {
 
   PipelineState pipelineState {};
 
-  const auto draw = [&](std::span<const RenderData> entries) {
-    for (const RenderData& renderData : entries) {
-      if (!renderData.colorProgram || !(renderData.visibility & kVisibleInView)) {
-        continue;
-      }
-
-      pipelineState.program = renderData.colorProgram;
-      pipelineState.vertexBufferLayout = renderData.vertexBufferLayout;
-
-      backend->bindPipeline(pipelineState);
-
-      backend->bindDescriptorSet(m_viewDescriptorSet, std::to_underlying(DescriptorSetBindingPoints::PER_VIEW));
-      backend->bindDescriptorSet(
-        renderData.objectDescriptorSet,
-        std::to_underlying(DescriptorSetBindingPoints::PER_RENDERABLE),
-        { renderData.objectBufferOffset, 0 });
-
-      renderData.materialInstance->bind(*backend);
-
-      backend->bindIndexBuffer(renderData.indexBuffer, renderData.indexType);
-      backend->bindVertexBuffer(renderData.vertexBuffer);
-      backend->drawIndexed(renderData.indexCount, 1, renderData.indexOffset);
+  for (const RenderData& renderData : m_renderData) {
+    if (!renderData.colorProgram || !(renderData.visibility & kVisibleInView)) {
+      continue;
     }
-  };
 
-  // m_renderData is sorted with the blended entries last; they composite over the opaque scene and the sky.
-  const auto firstBlended = std::ranges::partition_point(m_renderData,
-    [](const RenderData& r) { return !isBlendedSortKey(r.sortKey); });
-  const std::span<const RenderData> all(m_renderData);
-  const auto opaqueCount = static_cast<size_t>(firstBlended - m_renderData.begin());
+    pipelineState.program = renderData.colorProgram;
+    pipelineState.vertexBufferLayout = renderData.vertexBufferLayout;
 
-  draw(all.first(opaqueCount));
-  drawSkybox();
-  draw(all.subspan(opaqueCount));
+    backend->bindPipeline(pipelineState);
+
+    backend->bindDescriptorSet(m_viewDescriptorSet, std::to_underlying(DescriptorSetBindingPoints::PER_VIEW));
+    backend->bindDescriptorSet(
+      renderData.objectDescriptorSet,
+      std::to_underlying(DescriptorSetBindingPoints::PER_RENDERABLE),
+      { renderData.objectBufferOffset, 0 });
+
+    renderData.materialInstance->bind(*backend);
+
+    backend->bindIndexBuffer(renderData.indexBuffer, renderData.indexType);
+    backend->bindVertexBuffer(renderData.vertexBuffer);
+    backend->drawIndexed(renderData.indexCount, 1, renderData.indexOffset);
+  }
 
   backend->endRenderPass();
 }
@@ -296,31 +281,6 @@ void Renderer::updateHdrTarget(glm::ivec2 extent) {
   m_tonemapMaterial->setParameter("color", m_hdrColor, kClampToEdgeSampler);
 }
 
-void Renderer::drawSkybox() {
-  if (!m_drawSkybox) {
-    return;
-  }
-
-  auto program = m_skyboxMaterial->getMaterial().getProgram(material::Variant {});
-  if (!program) {
-    return;
-  }
-
-  RenderAPI* backend = m_renderAPI;
-  backend->bindPipeline(PipelineState {
-    .program = program,
-    .vertexBufferLayout = m_skyboxMesh->vertexBuffer.getLayout(),
-  });
-  backend->bindDescriptorSet(m_viewDescriptorSet, std::to_underlying(DescriptorSetBindingPoints::PER_VIEW));
-  backend->bindDescriptorSet(m_objectDescriptorSet, std::to_underlying(DescriptorSetBindingPoints::PER_RENDERABLE),
-    { m_skyboxObjectBufferOffset, 0 });
-  m_skyboxMaterial->bind(*backend);
-  backend->bindIndexBuffer(m_skyboxMesh->indexBuffer.getHandle(), m_skyboxMesh->indexBuffer.getIndexType());
-  backend->bindVertexBuffer(m_skyboxMesh->vertexBuffer.getBuffer());
-  const auto& face = m_skyboxMesh->faces.front();
-  backend->drawIndexed(face.indexCount, 1, face.indexOffset);
-}
-
 void Renderer::endFrame() {
   m_renderAPI->endFrame();
 }
@@ -332,7 +292,6 @@ void Renderer::prepare(RenderScene& scene, const RenderView& view) {
   const Frustum frustum = Frustum(view.projection * view.view);
   prepareLights(scene.lights, view, frustum);
   prepareObjects(scene.objects, view.view, frustum, m_shadowMapManager.cascadeFrustums());
-  prepareSkybox(scene.skybox);
   uploadFrameData();
 }
 
@@ -379,8 +338,7 @@ void Renderer::prepareLights(std::span<RenderLight> lights, const RenderView& vi
 void Renderer::prepareObjects(std::span<const RenderObject> objects, const glm::mat4& view, const Frustum& frustum, std::span<const Frustum> cascades) {
   auto& backend = *m_renderAPI;
 
-  // One extra slot for the skybox's (identity) object uniforms.
-  const size_t slotCount = objects.size() + 1;
+  const size_t slotCount = objects.size();
 
   if (slotCount > m_perObjectUniformBufferData.size() || !m_objectsUniformBufferHandle) {
     m_perObjectUniformBufferData.resize(std::max(slotCount, m_perObjectUniformBufferData.size()));
@@ -468,27 +426,6 @@ void Renderer::prepareObjects(std::span<const RenderObject> objects, const glm::
   }
 
   std::ranges::sort(m_renderData, {}, &RenderData::sortKey);
-}
-
-void Renderer::prepareSkybox(const AssetPtr<Texture>* skybox) {
-  m_drawSkybox = skybox != nullptr;
-  if (!m_drawSkybox) {
-    return;
-  }
-
-  // prepareObjects reserved this slot.
-  auto& uniformBufferData = m_perObjectUniformBufferData[m_objectCount];
-  uniformBufferData = PerObjectUniforms {};
-  uniformBufferData.flags = 0;
-  m_skyboxObjectBufferOffset = m_objectCount * sizeof(PerObjectUniforms);
-  m_objectCount++;
-
-  const AssetPtr<Texture>& cubemap = *skybox;
-  if (cubemap->getHandle() != m_skyboxTexture) {
-    m_skyboxTexture = cubemap->getHandle();
-    m_skyboxMaterial->setParameter("skybox", cubemap, SamplerParams {});
-  }
-  m_skyboxMaterial->commit(*m_renderAPI);
 }
 
 void Renderer::uploadFrameData() {

@@ -63,6 +63,23 @@ void updateSkinning(Scene& scene, RenderAPI& api, Query<Renderable, Exclude<Disa
     }
 }
 
+void updateSkyboxes(AssetServer& server, RenderAPI& api, AssetStorage<MaterialInstance>& materialInstances,
+                    Query<Skybox> skyboxes) {
+    for (auto&& [entity, skybox] : skyboxes.each()) {
+        if (!skybox.cubemap) continue;
+
+        if (!skybox.material) {
+            skybox.material = MaterialInstance::create(materialInstances, server, api, server.load<Material>(materials::kSkybox));
+            skybox.mesh = server.load<Mesh>(meshes::kFullScreenTriangle);
+            skybox.boundCubemap = nullptr;
+        }
+        if (skybox.boundCubemap != skybox.cubemap.get()) {
+            skybox.material->setParameter("skybox", skybox.cubemap, SamplerParams {});
+            skybox.boundCubemap = skybox.cubemap.get();
+        }
+    }
+}
+
 void render(Renderer& renderer, Scene& scene, Query<Camera, TransformComponent> cameras, const Window& window,
             WindowSwapChain& swapChain, Local<RenderFrame> frame) {
     if (!window.isRenderable() || !swapChain.swapChain) {
@@ -94,7 +111,8 @@ void render(Renderer& renderer, Scene& scene, Query<Camera, TransformComponent> 
         view = { .extent = extent };
     }
 
-    renderScene.extractEnvironment(lighting, skybox);
+    renderScene.extractLighting(lighting);
+    renderScene.extractSkybox(skybox);
     renderScene.extractLights(scene);
     renderScene.extractObjects(scene);
 
@@ -148,6 +166,7 @@ void RenderPlugin::build(App& app) {
     app.insertResource<Renderer>(&api, server, materialInstances, settings);
 
     app.addSystem(Stage::Render, updateSkinning, "RenderPlugin::updateSkinning");
+    app.addSystem(Stage::Render, updateSkyboxes, "RenderPlugin::updateSkyboxes");
     app.addSystem(Stage::Render, render, "RenderPlugin::render");
 }
 

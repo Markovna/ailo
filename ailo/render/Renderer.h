@@ -249,14 +249,12 @@ private:
   void prepareShadows(const RenderView& view, const glm::vec3& sunDirection);
   void prepareLights(std::span<RenderLight> lights, const RenderView& view, const Frustum& viewFrustum);
   void prepareObjects(std::span<const RenderObject> objects, const glm::mat4& view, const Frustum& frustum, std::span<const Frustum> cascades);
-  void prepareSkybox(const AssetPtr<Texture>* skybox);
   void uploadFrameData();
   void shadowPass();
   void colorPass();
   void tonemapPass(const RenderTargetHandle& target);
   void endFrame();
 
-  void drawSkybox();
   // Full-screen triangle with a postprocess material, inside the current render pass.
   void drawPostProcess(const MaterialInstance& material);
   void updateHdrTarget(glm::ivec2 extent);
@@ -290,12 +288,6 @@ private:
   Unique<gpu::RenderTarget> m_hdrRenderTarget;
   glm::ivec2 m_hdrExtent{};
   AssetPtr<MaterialInstance> m_tonemapMaterial;
-
-  AssetPtr<MaterialInstance> m_skyboxMaterial;
-  AssetPtr<Mesh> m_skyboxMesh;
-  TextureHandle m_skyboxTexture;
-  bool m_drawSkybox = false;
-  uint32_t m_skyboxObjectBufferOffset = 0;
 
   RendererSettings m_settings;
   std::vector<OverlayPass> m_overlayPasses;

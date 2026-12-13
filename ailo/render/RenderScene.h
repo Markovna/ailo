@@ -79,7 +79,6 @@ struct RenderScene {
   float sunIntensity = 1.0f;
   const IndirectLight* indirectLight = nullptr;
   float iblIntensity = 1.0f;
-  const AssetPtr<Texture>* skybox = nullptr;
   std::vector<RenderLight> lights;
   std::vector<RenderObject> objects;
 
@@ -90,13 +89,14 @@ struct RenderScene {
     sunIntensity = 1.0f;
     indirectLight = nullptr;
     iblIntensity = 1.0f;
-    skybox = nullptr;
     lights.clear();
     objects.clear();
   }
 
-  // A null lighting uses the SceneLighting defaults; a null or empty skybox draws no sky.
-  void extractEnvironment(const SceneLighting* lighting, const Skybox* skybox);
+  // A null lighting uses the SceneLighting defaults.
+  void extractLighting(const SceneLighting* lighting);
+  // A skybox with a cubemap and its RenderPlugin-made material and mesh adds a render object; otherwise there is no sky.
+  void extractSkybox(const Skybox* skybox);
   void extractLights(Scene& scene);
   void extractObjects(Scene& scene);
 };

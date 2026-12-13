@@ -9,6 +9,7 @@
 #include "render/RenderPrep.h"
 #include "render/Renderer.h"
 #include "render/Renderable.h"
+#include "render/Skybox.h"
 
 #include <algorithm>
 #include <array>
@@ -307,14 +308,23 @@ void testExtractMissingTransform() {
 
 void testExtractLightingDefaults() {
     RenderScene out;
-    out.extractEnvironment(nullptr, nullptr);
+    out.extractLighting(nullptr);
     const SceneLighting defaults {};
     CHECK(near(out.sunDirection, defaults.lightDirection));
     CHECK(near(out.sunColor, defaults.color));
     CHECK_EQ(out.sunIntensity, defaults.sunIntensity);
     CHECK_EQ(out.iblIntensity, defaults.iblIntensity);
     CHECK(out.indirectLight == nullptr);
-    CHECK(out.skybox == nullptr);
+}
+
+// The material and mesh come from RenderPlugin's updateSkyboxes, which needs a device; an empty skybox has no sky.
+void testExtractEmptySkybox() {
+    RenderScene out;
+    out.extractSkybox(nullptr);
+    CHECK(out.objects.empty());
+    const Skybox skybox {};
+    out.extractSkybox(&skybox);
+    CHECK(out.objects.empty());
 }
 
 void testExtractLighting() {
@@ -325,7 +335,7 @@ void testExtractLighting() {
         .iblIntensity = 0.5f,
     };
     RenderScene out;
-    out.extractEnvironment(&lighting, nullptr);
+    out.extractLighting(&lighting);
     CHECK(near(out.sunDirection, glm::vec3(0, -1, 0)));
     CHECK(near(out.sunColor, glm::vec3(1, 0.5f, 0.25f)));
     CHECK_EQ(out.sunIntensity, 3.0f);
@@ -379,6 +389,7 @@ void runRenderPrepTests() {
     ailo::test::run("render_prep/testExtractSkipsDisabled", testExtractSkipsDisabled);
     ailo::test::run("render_prep/testExtractMissingTransform", testExtractMissingTransform);
     ailo::test::run("render_prep/testExtractLightingDefaults", testExtractLightingDefaults);
+    ailo::test::run("render_prep/testExtractEmptySkybox", testExtractEmptySkybox);
     ailo::test::run("render_prep/testExtractLighting", testExtractLighting);
     ailo::test::run("render_prep/testExtractSpotDirection", testExtractSpotDirection);
 }

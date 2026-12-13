@@ -9,7 +9,7 @@
 
 namespace ailo {
 
-void RenderScene::extractEnvironment(const SceneLighting* lighting, const Skybox* skybox) {
+void RenderScene::extractLighting(const SceneLighting* lighting) {
   static const SceneLighting kDefaultLighting {};
   if (!lighting) {
     lighting = &kDefaultLighting;
@@ -19,7 +19,18 @@ void RenderScene::extractEnvironment(const SceneLighting* lighting, const Skybox
   sunIntensity = lighting->sunIntensity;
   indirectLight = lighting->indirectLight ? lighting->indirectLight.get() : nullptr;
   iblIntensity = lighting->iblIntensity;
-  this->skybox = skybox && skybox->cubemap ? &skybox->cubemap : nullptr;
+}
+
+void RenderScene::extractSkybox(const Skybox* skybox) {
+  if (!skybox || !skybox->cubemap || !skybox->material || !skybox->mesh) return;
+
+  RenderObject& object = objects.emplace_back();
+  object.mesh = skybox->mesh.get();
+  object.materials = std::span(&skybox->material, 1);
+  object.castShadows = false;
+  object.receiveShadows = false;
+  object.culling = false;
+  object.priority = kLowestPriority;
 }
 
 void RenderScene::extractLights(Scene& scene) {

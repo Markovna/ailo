@@ -66,10 +66,12 @@ Problems with this:
 
 ```
 Stage::Render
+  RenderPlugin::updateSkyboxes
+    creates each Skybox's material instance and mesh, keeps the material's cubemap in step
   RenderPlugin::render
-    RenderView from the first camera; RenderScene::extractEnvironment / extractLights / extractObjects
+    RenderView from the first camera; RenderScene::extractLighting / extractSkybox / extractLights / extractObjects
     Renderer::render(swapChain, RenderScene&, const RenderView&)
-      prepare:  prepareView -> prepareShadows -> prepareLights -> prepareObjects -> prepareSkybox -> uploadFrameData
+      prepare:  prepareView -> prepareShadows -> prepareLights -> prepareObjects -> uploadFrameData
       record:   shadowPass -> colorPass -> tonemapPass -> overlay passes
 ```
 
@@ -104,6 +106,9 @@ struct RenderLight {
   float outerAngle = 0.0f;                      // spot only, radians
 };
 
+inline constexpr uint8_t kDefaultPriority = 4;
+inline constexpr uint8_t kLowestPriority = 7;
+
 struct RenderObject {
   glm::mat4 model = glm::mat4(1.0f);
   const Mesh* mesh = nullptr;
@@ -111,6 +116,8 @@ struct RenderObject {
   uint32_t boneOffset = kNoBones;               // first matrix in RenderScene::bones
   bool castShadows = true;
   bool receiveShadows = true;
+  bool culling = true;                          // false: never frustum-culled, bounds ignored
+  uint8_t priority = kDefaultPriority;          // 0 draws first, kLowestPriority last
   uint32_t debugId = 0;                         // entity integral, for logging only
 
   static constexpr uint32_t kNoBones = ~0u;
@@ -124,7 +131,6 @@ struct RenderScene {
   float sunIntensity = 1.0f;
   const IndirectLight* indirectLight = nullptr; // null: black IBL fallback
   float iblIntensity = 1.0f;
-  const AssetPtr<Texture>* skybox = nullptr;    // null: no skybox pass
   std::vector<RenderLight> lights;
   std::vector<RenderObject> objects;
   std::vector<glm::mat4> bones;
@@ -147,7 +153,8 @@ struct RenderScene {
 Members of `RenderScene`, in `ailo/render/RenderScene.cpp`:
 
 ```cpp
-void extractEnvironment(const SceneLighting*, const Skybox*);
+void extractLighting(const SceneLighting*);
+void extractSkybox(const Skybox*);
 void extractLights(Scene&);
 void extractObjects(Scene&);
 ```
@@ -155,11 +162,16 @@ void extractObjects(Scene&);
 `RenderPlugin::render` clears the scene, takes the first camera from the query and calls them in that order:
 
 - **View**: the plugin fills `RenderView` itself from the camera and the inverse world transform. With no camera the view is identity.
-- **Sun / environment**: the plugin passes `SceneLighting` and `Skybox` from the camera entity. A missing `SceneLighting` uses
-  the `SceneLighting{}` defaults, which replaces the function-local static in `prepare()`.
+- **Lighting**: the plugin passes `SceneLighting` from the camera entity to `extractLighting`. A missing `SceneLighting`
+  uses the `SceneLighting{}` defaults, which replaces the function-local static in `prepare()`.
+- **Skybox**: the plugin passes `Skybox` from the camera entity to `extractSkybox`. Once `updateSkyboxes` has made its material and mesh, a `Skybox` with a cubemap becomes one more entry in
+  `objects`: the full-screen-triangle mesh, the skybox material, no shadows, `culling = false` and
+  `priority = kLowestPriority`. The Renderer draws it like any other object, with no skybox-specific code (see "Skybox
+  as a render object").
 - **Lights**: `scene.view<PointLight, TransformComponent>()` and `scene.view<SpotLight, TransformComponent>()`.
   Spot direction = world rotation * (0, 0, -1). `Scene::view` already excludes `Disabled`, so the explicit checks go.
-- **Objects**: model matrix = world transform, or identity if there is no `TransformComponent`. Skipping disabled
+- **Objects**: model matrix = world transform, or identity if there is no `TransformComponent`. `castShadows`,
+  `receiveShadows`, `culling` and `priority` are copied from the `Renderable`. Skipping disabled
   entities through `Scene::view` (which excludes `Disabled`) is now fine, because the Renderer sizes buffers from `objects.size()`.
 - **Skinning** (phase 3): runs `computeBoneMatrices` into `out.bones` and sets `boneOffset`. This replaces
   `RenderPlugin::updateSkinning`.
@@ -186,7 +198,6 @@ private:
   void prepareLights(std::span<const RenderLight>, const Frustum& view, const glm::vec3& cameraPosition);
   void prepareObjects(std::span<const RenderObject>, std::span<const glm::mat4> bones, const Frustum& view,
                       std::span<const Frustum> cascades);
-  void prepareSkybox(const AssetPtr<Texture>* skybox);
   void uploadFrameData();
   void shadowPass();
   void colorPass();
@@ -207,11 +218,13 @@ inline constexpr uint32_t kVisibleInView = 1u << 0;
 constexpr uint32_t visibleInCascade(uint32_t cascade);
 
 // `cascades` holds one frustum per active shadow cascade; its size is the cascade count.
-// Skinned objects are visible everywhere: their bind-pose bounds don't follow the animation.
-uint32_t computeVisibility(const Aabb& worldBounds, bool castShadows, bool skinned, const Frustum& view,
+// Without culling the bounds are ignored: visible in the view, and in every cascade when castShadows.
+// prepareObjects never culls skinned objects: their bind-pose bounds don't follow the animation.
+uint32_t computeVisibility(const Aabb& worldBounds, bool castShadows, bool culling, const Frustum& view,
                            std::span<const Frustum> cascades);
 
-uint64_t makeSortKey(material::BlendingMode, float viewDepth);
+// Bits: 63 blended | 62..60 priority | 59 masked | 31..0 depth.
+uint64_t makeSortKey(material::BlendingMode, uint8_t priority, float viewDepth);
 bool isBlendedSortKey(uint64_t);
 bool isMaskedSortKey(uint64_t);
 
@@ -229,6 +242,24 @@ visibility bits) move here.
 `boundingSphere` in `ecs/Lights.h` takes component types. Add overloads on plain parameters in `RenderPrep.h`:
 `boundingSphere(position, radius)` and `boundingSphere(position, direction, radius, outerAngle)`. Make the component
 overloads forward to them, so there is a single implementation.
+
+### Skybox as a render object
+
+Filament draws its skybox as an ordinary renderable, ordered by sort key rather than by a dedicated pass. ailo does
+the same:
+
+- **Priority** sits above the masked bit and below the blended bit of the sort key. Opaque and masked draws default
+  to priority 4. The skybox has priority 7, so it follows every default-priority opaque and masked draw, whatever
+  their depth, and still precedes all blended draws. `colorPass` is a single loop over the sorted draws.
+- **Culling** can be turned off per object. The skybox's vertex shader places the full-screen triangle on the far
+  plane, so its mesh bounds mean nothing.
+- **The material does the rest**: `skybox.mat` has `depthWrite: false`, `depthFunc: lessEqual` and no face culling.
+  It only fills pixels no opaque object covered, and blended objects composite over it.
+- **The `Skybox` component stays** as the gameplay-facing API (`cubemap`). `RenderPlugin::updateSkyboxes` creates its
+  `MaterialInstance` and mesh lazily and updates the cubemap parameter when `cubemap` changes. Extraction only reads
+  them, so it still does no GPU work.
+
+The Renderer no longer has `prepareSkybox`, `drawSkybox`, skybox members, or the spare per-object uniform slot.
 
 ### Skinning without per-entity GPU state (phase 3)
 
@@ -281,20 +312,34 @@ fields.
 
 - `prepareObjects` commits each distinct `MaterialInstance` once per frame instead of once per face.
 
+### Phase 5: skybox as a render object
+
+- Add `priority` and `culling` to `Renderable` and `RenderObject`, the priority bits to `makeSortKey`, and the
+  `culling` parameter to `computeVisibility` (replacing `skinned`).
+- Add `RenderPlugin::updateSkyboxes`. Split `extractEnvironment` into `extractLighting` and `extractSkybox`, which emits the skybox object, and drop
+  `RenderScene::skybox`.
+- Remove the Renderer's skybox path and draw the color pass in one loop.
+
+Done when: the samples' skies look the same, and the Renderer has no skybox-specific code.
+
 ## Testing
 
 `render_prep_tests.cpp` (no GPU) covers:
 
 - `computeVisibility`: inside or outside the view, per-cascade bits, `castShadows = false` clears the cascade bits,
-  skinned objects get every bit, only the cascades in the span are tested.
+  objects without culling get the view bit (and every cascade bit when casting shadows), only the cascades in the
+  span are tested.
 - `makeSortKey`: opaque < masked < blended. Opaque and masked sort front to back, blended back to front. Negative
-  depth clamps to 0.
+  depth clamps to 0. Priority orders before the masked bit and depth but after the blended bit; values above
+  `kLowestPriority` clamp.
 - `selectVisibleLights`: lights outside the frustum are dropped. Past `maxCount`, the nearest are kept, using the
   distance to the sphere surface.
 - `toLightUniform` / `toFroxelLight`: point falloff = 1 / radius², spot scale/offset and angle clamping match today's
   values.
 - The `extract*` functions with an in-memory `Scene` (no GPU): disabled entities are skipped, a missing transform gives
-  identity, a missing `SceneLighting` gives the defaults, spot direction follows the rotation.
+  identity, `culling` and `priority` are copied, a missing `SceneLighting` gives the defaults, a missing or empty
+  `Skybox` adds no object, spot direction follows the rotation. A skybox that does add an object needs a device for
+  its material instance, so that path is checked by running the samples.
 
 Manual: run sandbox, sponza and animations once each after every phase and compare with the previous build. Toggle
 the cascade and froxel visualizations in the sponza console.
@@ -315,5 +360,9 @@ the cascade and froxel visualizations in the sponza console.
   worth it until material sorting lands.
 - **`ViewInfo` is renamed to `RenderView`** rather than trimmed in place, because its meaning changes (no component
   pointers).
+- **The skybox's material instance lives on the `Skybox` component.** `RenderObject::materials` is a span, so the
+  instance needs an owner that outlives the frame, and the component is the natural one. Like
+  `Renderable::boneBuffer`, this puts render-made state on a component; it is written only by `updateSkyboxes`. A
+  Renderer-owned instance would keep the component clean, but extraction couldn't reference it.
 - **Bone arena rather than a per-entity cache.** A Renderer-owned `entity -> DescriptorSet` map would also empty the
   component, but it needs eviction when entities die and keeps one descriptor set per skinned object.
