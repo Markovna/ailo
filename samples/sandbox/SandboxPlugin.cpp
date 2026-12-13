@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <unordered_map>
+#include <utility>
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
@@ -61,12 +62,10 @@ void setupScene(Scene& scene, AssetServer& server, AssetStorage<Mesh>& meshes,
         TransformComponent { },
         Camera { .exposure = 1.2 },
         OrbitCamera { .distance = 10.0f },
-        Skybox {
-            .cubemap = server.load<Texture>("textures/rogland_clear_night_skybox.tex"),
-        },
+        Skybox(server, api, materialInstances, server.load<Texture>("textures/rogland_clear_night_skybox.tex")),
         SceneLighting {
             .indirectLight = server.load<IndirectLight>("textures/rogland_clear_night_4k.light"),
-            .lightDirection = glm::normalize(glm::vec3(0.2, -1.1, 0.22)),
+            .lightDirection = glm::normalize(glm::vec3(0.2, -1.1, 0.28)),
             .sunIntensity = 3.0f,
             .iblIntensity = 0.5f,
         });
@@ -112,6 +111,27 @@ void setupScene(Scene& scene, AssetServer& server, AssetStorage<Mesh>& meshes,
             .scale = glm::vec3(0.25f),
         }, MotionType::Dynamic);
     }
+
+    // Stage lighting for the props: key and rim on the character (which faces +X), one spot on the helmet, one over the slab.
+    const auto addSpotAt = [&](const glm::vec3& position, const glm::vec3& target, const SpotLight& light) {
+        addSpotLight(scene, position, target - position, light);
+    };
+    addSpotAt({ 2.5f, 3.0f, 1.2f }, { 0.0f, 1.0f, 0.0f }, {
+        .color = { 1.0f, 0.9f, 0.8f }, .intensity = 12.0f, .radius = 6.0f,
+        .innerAngle = glm::radians(15.0f), .outerAngle = glm::radians(25.0f),
+    });
+    addSpotAt({ -2.0f, 3.0f, -1.0f }, { 0.0f, 1.3f, 0.0f }, {
+        .color = { 0.5f, 0.7f, 1.0f }, .intensity = 10.0f, .radius = 5.0f,
+        .innerAngle = glm::radians(15.0f), .outerAngle = glm::radians(25.0f),
+    });
+    addSpotAt({ 2.8f, 3.8f, 0.8f }, { 1.2f, 3.0f, 0.0f }, {
+        .intensity = 4.0f, .radius = 4.0f,
+        .innerAngle = glm::radians(15.0f), .outerAngle = glm::radians(25.0f),
+    });
+    addSpotAt({ 3.0f, 4.5f, 0.0f }, { 3.0f, 0.0f, 0.0f }, {
+        .intensity = 20.0f, .radius = 6.0f,
+        .innerAngle = glm::radians(25.0f), .outerAngle = glm::radians(40.0f),
+    });
 
     // useMaterial(scene, api, materialInstances, server, server.load<Material>(kToonMaterial));
 }

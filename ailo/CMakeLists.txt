@@ -86,6 +86,7 @@ add_library(ailo STATIC
     render/MaterialInstance.h
     render/DescriptorSet.cpp
     render/DescriptorSet.h
+    render/Skybox.cpp
     render/Skybox.h
     render/Texture.cpp
     render/Texture.h

@@ -317,7 +317,7 @@ void testExtractLightingDefaults() {
     CHECK(out.indirectLight == nullptr);
 }
 
-// The material and mesh come from RenderPlugin's updateSkyboxes, which needs a device; an empty skybox has no sky.
+// Making a skybox's material needs a device; a default-constructed skybox has none and adds no sky.
 void testExtractEmptySkybox() {
     RenderScene out;
     out.extractSkybox(nullptr);

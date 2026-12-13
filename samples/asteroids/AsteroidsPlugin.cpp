@@ -241,11 +241,11 @@ public:
         }
     }
 
-    void setupScene(Scene& scene, AssetServer& server) {
+    void setupScene(Scene& scene, AssetServer& server, RenderAPI& api, AssetStorage<MaterialInstance>& materialInstances) {
         m_camera = scene::spawn(scene,
             TransformComponent {},
             Camera { .fovY = kCameraFov, .nearPlane = 0.5f, .farPlane = 1200.0f, .exposure = 1.2f },
-            Skybox { .cubemap = server.load<Texture>("textures/nebula_skybox.tex") },
+            Skybox(server, api, materialInstances, server.load<Texture>("textures/nebula_skybox.tex")),
             SceneLighting {
                 .indirectLight = server.load<IndirectLight>("textures/nebula.light"),
                 .lightDirection = glm::vec3(1.0f, 0.0f, 0.0f),
@@ -865,9 +865,10 @@ void AsteroidsGame::drawHud(Scene& scene, const AsteroidsInput& input, float asp
     }
 }
 
-void setup(AsteroidsGame& game, World& world, AssetServer& server) {
+void setup(AsteroidsGame& game, World& world, AssetServer& server, RenderAPI& api,
+           AssetStorage<MaterialInstance>& materialInstances) {
     game.load(server);
-    game.setupScene(world.scene(), server);
+    game.setupScene(world.scene(), server, api, materialInstances);
 }
 
 void setCaptured(AsteroidsInput& input, Platform& platform, Window& window, bool captured) {

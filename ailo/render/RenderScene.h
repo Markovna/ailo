@@ -21,7 +21,7 @@ class Texture;
 struct IndirectLight;
 struct Mesh;
 struct SceneLighting;
-struct Skybox;
+class Skybox;
 
 struct RenderView {
   // Rendering resolution. May differ from the swapchain's, to which the result is scaled.

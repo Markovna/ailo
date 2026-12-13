@@ -22,11 +22,11 @@ void RenderScene::extractLighting(const SceneLighting* lighting) {
 }
 
 void RenderScene::extractSkybox(const Skybox* skybox) {
-  if (!skybox || !skybox->cubemap || !skybox->material || !skybox->mesh) return;
+  if (!skybox || !skybox->cubemap() || !skybox->material() || !skybox->mesh()) return;
 
   RenderObject& object = objects.emplace_back();
-  object.mesh = skybox->mesh.get();
-  object.materials = std::span(&skybox->material, 1);
+  object.mesh = skybox->mesh().get();
+  object.materials = std::span(&skybox->material(), 1);
   object.castShadows = false;
   object.receiveShadows = false;
   object.culling = false;
