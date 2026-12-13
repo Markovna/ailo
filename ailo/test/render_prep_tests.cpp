@@ -317,13 +317,10 @@ void testExtractLightingDefaults() {
     CHECK(out.indirectLight == nullptr);
 }
 
-// Making a skybox's material needs a device; a default-constructed skybox has none and adds no sky.
+// Constructing a Skybox needs a device, so only the missing one is tested here.
 void testExtractEmptySkybox() {
     RenderScene out;
     out.extractSkybox(nullptr);
-    CHECK(out.objects.empty());
-    const Skybox skybox {};
-    out.extractSkybox(&skybox);
     CHECK(out.objects.empty());
 }
 

@@ -5,7 +5,7 @@ Status: proposed
 ## Summary
 
 Split `Renderer::prepare()` in two. A new extraction step is the only render code that reads the ECS: it turns the
-scene into a plain `RenderScene` (view, sun, environment, lights, objects, bone matrices). The Renderer then works only
+scene into a plain `RenderScene` (view, sun, environment, lights, objects). The Renderer then works only
 from that `RenderScene`: it computes uniforms, culls, sorts, uploads and records passes. It no longer includes
 `ecs/*`, takes a `Scene` or `Query`, or writes into components.
 
@@ -33,8 +33,6 @@ Problems with this:
 
 - None of the CPU-side logic (culling, sort keys, light selection) can be tested without a Vulkan device and an ECS
   scene.
-- `Renderable` mixes gameplay data (mesh, materials, flags, skin, skeleton) with GPU caches (`boneBuffer`,
-  `descriptorSet`).
 - `ViewInfo` carries pointers to ECS components, so `ShadowMapManager` depends on them indirectly.
 - The renderer cannot be driven from anything other than an EnTT scene (tools, previews, tests, multiple views
   later).
@@ -47,7 +45,6 @@ Problems with this:
 - `Renderer.h` / `Renderer.cpp` include no `ecs/` headers and take no `Scene`, `Query` or component types.
 - `prepare()` becomes a sequence of small stages with plain inputs.
 - The pure CPU logic lives in free functions that unit tests can call without a GPU.
-- `Renderable` holds no renderer-owned GPU state.
 - Rendering output stays the same in every phase.
 - No new per-frame heap allocations. `RenderScene` and the Renderer's scratch containers are members that keep
   their capacity across frames, and helpers such as `selectVisibleLights` write into caller-owned storage instead
@@ -57,7 +54,7 @@ Problems with this:
 
 - Multiple views or cameras per frame. The design shouldn't prevent them, but they aren't implemented here.
 - Instancing, sorting by material, async loading or post-process materials (see `TODO`).
-- Changes to shaders, descriptor set layouts (other than how the bone UBO is fed), or the material system.
+- Changes to shaders, descriptor set layouts, or the material system.
 - Moving extraction to a different stage or thread.
 
 ## Design
@@ -113,15 +110,16 @@ struct RenderObject {
   glm::mat4 model = glm::mat4(1.0f);
   const Mesh* mesh = nullptr;
   std::span<const AssetPtr<MaterialInstance>> materials; // one per mesh face
-  uint32_t boneOffset = kNoBones;               // first matrix in RenderScene::bones
+  // Skinned objects only: the Renderable's bone buffer and its descriptor set.
+  BufferHandle boneBuffer {};
+  DescriptorSet* boneDescriptorSet = nullptr;
   bool castShadows = true;
   bool receiveShadows = true;
   bool culling = true;                          // false: never frustum-culled, bounds ignored
   uint8_t priority = kDefaultPriority;          // 0 draws first, kLowestPriority last
   uint32_t debugId = 0;                         // entity integral, for logging only
 
-  static constexpr uint32_t kNoBones = ~0u;
-  bool skinned() const { return boneOffset != kNoBones; }
+  bool skinned() const { return boneDescriptorSet != nullptr; }
 };
 
 // Independent of the view, so one scene can be rendered from several views.
@@ -133,7 +131,6 @@ struct RenderScene {
   float iblIntensity = 1.0f;
   std::vector<RenderLight> lights;
   std::vector<RenderObject> objects;
-  std::vector<glm::mat4> bones;
 
   // Resets the contents and keeps the vectors' capacity.
   void clear();
@@ -173,8 +170,8 @@ void extractObjects(Scene&);
 - **Objects**: model matrix = world transform, or identity if there is no `TransformComponent`. `castShadows`,
   `receiveShadows`, `culling` and `priority` are copied from the `Renderable`. Skipping disabled
   entities through `Scene::view` (which excludes `Disabled`) is now fine, because the Renderer sizes buffers from `objects.size()`.
-- **Skinning** (phase 3): runs `computeBoneMatrices` into `out.bones` and sets `boneOffset`. This replaces
-  `RenderPlugin::updateSkinning`.
+- **Skinning**: `RenderPlugin::updateSkinning` still writes `Renderable::boneBuffer`. Extraction copies the buffer handle
+  and a pointer to `Renderable::descriptorSet` into the object.
 
 Extraction does no culling, sorting or GPU work.
 
@@ -196,7 +193,7 @@ private:
   void prepareView(const RenderScene&, const RenderView&);
   void prepareShadows(const RenderView&, const glm::vec3& sunDirection);
   void prepareLights(std::span<const RenderLight>, const Frustum& view, const glm::vec3& cameraPosition);
-  void prepareObjects(std::span<const RenderObject>, std::span<const glm::mat4> bones, const Frustum& view,
+  void prepareObjects(std::span<const RenderObject>, const Frustum& view,
                       std::span<const Frustum> cascades);
   void uploadFrameData();
   void shadowPass();
@@ -261,18 +258,6 @@ the same:
 
 The Renderer no longer has `prepareSkybox`, `drawSkybox`, skybox members, or the spare per-object uniform slot.
 
-### Skinning without per-entity GPU state (phase 3)
-
-- The Renderer owns one growable bone UBO. Each frame `uploadFrameData` uploads `RenderScene::bones` into it.
-- Every skinned object takes one `BonesUniform`-sized slot (256 matrices, 16 KiB). That is a multiple of every
-  `minUniformBufferOffsetAlignment` and within the minimum `maxUniformBufferRange` (16 KiB) for the bound range.
-  Assert the alignment at buffer creation.
-- `PerObjectDescriptorBindings::BONE_UNIFORMS` is already `eUniformBufferDynamic`. So all objects use the single
-  `m_objectDescriptorSet` with dynamic offsets `{ objectOffset, boneSlotOffset }`. Non-skinned objects pass offset 0,
-  pointing at a slot of identity matrices that stays at the start of the buffer. This replaces `m_dummyBonesBuffer`.
-- `Renderable::boneBuffer` and `Renderable::descriptorSet` are removed, and so is `RenderPlugin::updateSkinning`.
-- When the bone UBO grows, rebind it on the object descriptor set (`setBuffer` already happens every frame).
-
 ## Phases
 
 Each phase builds, runs and can be landed on its own.
@@ -285,8 +270,8 @@ Each phase builds, runs and can be landed on its own.
 - Replace `ViewInfo` with `RenderView` everywhere, including `ShadowMapManager::update`.
 - Remove the `Scene`, `Query`, `Renderable`, `ecs/Lights.h`, `ecs/SceneLighting.h`, `ecs/Transform.h` and `Skybox.h`
   includes from `Renderer.h` / `Renderer.cpp`.
-- Temporary exception: `RenderObject` carries a `Renderable*` so skinned objects can still reach `boneBuffer` and
-  `descriptorSet`. Mark it with a comment pointing to phase 3.
+- Exception: skinned `RenderObject`s carry the Renderable's `boneBuffer` handle and a pointer to its `descriptorSet`,
+  which the Renderer creates lazily.
 
 Done when: sandbox, sponza and animations render the same as before, and `grep ecs/ ailo/render/Renderer.*` finds
 nothing.
@@ -299,20 +284,11 @@ nothing.
 
 Done when: `prepare()` is a short list of stage calls, the tests pass, and the samples look the same.
 
-### Phase 3: bone arena
-
-- Implement the bone arena described above. Move skinning into extraction.
-- Remove `RenderObject::renderable`, `Renderable::boneBuffer`, `Renderable::descriptorSet`,
-  `RenderPlugin::updateSkinning` and `m_dummyBonesBuffer`.
-
-Done when: the animations sample plays as before with no validation errors, and `Renderable` has only gameplay
-fields.
-
-### Phase 4 (optional): commit each material instance once
+### Phase 3 (optional): commit each material instance once
 
 - `prepareObjects` commits each distinct `MaterialInstance` once per frame instead of once per face.
 
-### Phase 5: skybox as a render object
+### Phase 4: skybox as a render object
 
 - Add `priority` and `culling` to `Renderable` and `RenderObject`, the priority bits to `makeSortKey`, and the
   `culling` parameter to `computeVisibility` (replacing `skinned`).
@@ -349,8 +325,6 @@ the cascade and froxel visualizations in the sponza console.
 - **Pointer lifetime**: `RenderScene` holds raw pointers into assets and components. This is safe only while
   extraction and rendering share one system. Moving extraction to another stage or thread later would need owning
   handles (`AssetPtr`) instead.
-- **Bone arena size**: 16 KiB per skinned object. 100 skinned characters need a 1.6 MiB UBO uploaded every frame. That
-  is acceptable now. Packing bones per skin instead of full 256-bone slots is the follow-up if it matters.
 - **Behavior drift**: phase 1 changes where data comes from but not the math. Keep phase 1 free of logic changes so
   any visual difference points to an extraction bug.
 
@@ -364,5 +338,3 @@ the cascade and froxel visualizations in the sponza console.
   instance needs an owner that outlives the frame, and the component is the natural one. Like
   `Renderable::boneBuffer`, this puts render-made state on a component; it is written only by `updateSkyboxes`. A
   Renderer-owned instance would keep the component clean, but extraction couldn't reference it.
-- **Bone arena rather than a per-entity cache.** A Renderer-owned `entity -> DescriptorSet` map would also empty the
-  component, but it needs eviction when entities die and keeps one descriptor set per skinned object.
