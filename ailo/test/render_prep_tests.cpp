@@ -10,6 +10,7 @@
 #include "render/Renderer.h"
 #include "render/Renderable.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <span>
@@ -75,30 +76,45 @@ void testVisibilityIgnoresUnusedCascades() {
 
 void testSortKeyOrder() {
     using material::BlendingMode;
-    const uint64_t opaque = makeSortKey(BlendingMode::Opaque, 50.0f);
-    const uint64_t masked = makeSortKey(BlendingMode::Masked, 1.0f);
-    const uint64_t blended = makeSortKey(BlendingMode::Transparent, 100.0f);
+    const uint64_t opaque = makeSortKey(BlendingMode::Opaque, kDefaultPriority, 50.0f);
+    const uint64_t masked = makeSortKey(BlendingMode::Masked, kDefaultPriority, 1.0f);
+    const uint64_t blended = makeSortKey(BlendingMode::Transparent, kDefaultPriority, 100.0f);
     CHECK_LT(opaque, masked);
     CHECK_LT(masked, blended);
 
     CHECK(!isMaskedSortKey(opaque) && !isBlendedSortKey(opaque));
     CHECK(isMaskedSortKey(masked) && !isBlendedSortKey(masked));
     CHECK(isBlendedSortKey(blended));
-    CHECK(isBlendedSortKey(makeSortKey(BlendingMode::Add, 1.0f)));
-    CHECK(isBlendedSortKey(makeSortKey(BlendingMode::Fade, 1.0f)));
+    CHECK(isBlendedSortKey(makeSortKey(BlendingMode::Add, kDefaultPriority, 1.0f)));
+    CHECK(isBlendedSortKey(makeSortKey(BlendingMode::Fade, kDefaultPriority, 1.0f)));
 }
 
 void testSortKeyDepth() {
     using material::BlendingMode;
-    CHECK_LT(makeSortKey(BlendingMode::Opaque, 1.0f), makeSortKey(BlendingMode::Opaque, 2.0f));
-    CHECK_LT(makeSortKey(BlendingMode::Masked, 1.0f), makeSortKey(BlendingMode::Masked, 2.0f));
-    CHECK_LT(makeSortKey(BlendingMode::Transparent, 2.0f), makeSortKey(BlendingMode::Transparent, 1.0f));
+    CHECK_LT(makeSortKey(BlendingMode::Opaque, kDefaultPriority, 1.0f), makeSortKey(BlendingMode::Opaque, kDefaultPriority, 2.0f));
+    CHECK_LT(makeSortKey(BlendingMode::Masked, kDefaultPriority, 1.0f), makeSortKey(BlendingMode::Masked, kDefaultPriority, 2.0f));
+    CHECK_LT(makeSortKey(BlendingMode::Transparent, kDefaultPriority, 2.0f), makeSortKey(BlendingMode::Transparent, kDefaultPriority, 1.0f));
+}
+
+void testSortKeyPriority() {
+    using material::BlendingMode;
+    const uint64_t nearLast = makeSortKey(BlendingMode::Opaque, kLowestPriority, 1.0f);
+    CHECK_LT(makeSortKey(BlendingMode::Opaque, kDefaultPriority, 100.0f), nearLast);
+    CHECK_LT(makeSortKey(BlendingMode::Masked, kDefaultPriority, 100.0f), nearLast);
+    CHECK_LT(nearLast, makeSortKey(BlendingMode::Transparent, 0, 100.0f));
+    CHECK_LT(makeSortKey(BlendingMode::Masked, 0, 100.0f), makeSortKey(BlendingMode::Opaque, 1, 1.0f));
+    CHECK_LT(makeSortKey(BlendingMode::Transparent, 0, 1.0f), makeSortKey(BlendingMode::Transparent, 1, 100.0f));
+
+    CHECK(!isMaskedSortKey(nearLast) && !isBlendedSortKey(nearLast));
+    CHECK(isMaskedSortKey(makeSortKey(BlendingMode::Masked, kLowestPriority, 1.0f)));
+    CHECK(!isBlendedSortKey(makeSortKey(BlendingMode::Masked, 255, 1.0f)));
+    CHECK_EQ(makeSortKey(BlendingMode::Opaque, 255, 1.0f), nearLast);
 }
 
 void testSortKeyNegativeDepth() {
     using material::BlendingMode;
-    CHECK_EQ(makeSortKey(BlendingMode::Opaque, -5.0f), makeSortKey(BlendingMode::Opaque, 0.0f));
-    CHECK_EQ(makeSortKey(BlendingMode::Transparent, -5.0f), makeSortKey(BlendingMode::Transparent, 0.0f));
+    CHECK_EQ(makeSortKey(BlendingMode::Opaque, kDefaultPriority, -5.0f), makeSortKey(BlendingMode::Opaque, kDefaultPriority, 0.0f));
+    CHECK_EQ(makeSortKey(BlendingMode::Transparent, kDefaultPriority, -5.0f), makeSortKey(BlendingMode::Transparent, kDefaultPriority, 0.0f));
 }
 
 RenderLight pointLight(const glm::vec3& position, float radius) {
@@ -110,9 +126,10 @@ RenderLight pointLight(const glm::vec3& position, float radius) {
     };
 }
 
-std::vector<float> zPositions(std::span<const RenderLight> lights) {
+std::vector<float> sortedZPositions(std::span<const RenderLight> lights) {
     std::vector<float> result;
     for (const RenderLight& light : lights) result.push_back(light.position.z);
+    std::ranges::sort(result);
     return result;
 }
 
@@ -126,7 +143,7 @@ void testSelectDropsCulledLights() {
     };
     std::vector<float> scratch { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f };
     REQUIRE_EQ(selectVisibleLights(lights, frustum, glm::vec3(0.0f), 16, scratch), 2u);
-    CHECK_EQ(zPositions(std::span(lights).first(2)), (std::vector<float> { -10.0f, -50.0f }));
+    CHECK_EQ(sortedZPositions(std::span(lights).first(2)), (std::vector<float> { -50.0f, -10.0f }));
     CHECK_EQ(lights.size(), 4u);
 }
 
@@ -142,7 +159,8 @@ void testSelectKeepsNearest() {
 
     std::vector<RenderLight> lights = source;
     REQUIRE_EQ(selectVisibleLights(lights, frustum, glm::vec3(0.0f), 2, scratch), 2u);
-    CHECK_EQ(zPositions(std::span(lights).first(3)), (std::vector<float> { -20.0f, -8.0f, -40.0f }));
+    CHECK_EQ(sortedZPositions(std::span(lights).first(2)), (std::vector<float> { -20.0f, -8.0f }));
+    CHECK_EQ(lights[2].position.z, -40.0f);
 
     lights = source;
     REQUIRE_EQ(selectVisibleLights(lights, frustum, glm::vec3(0.0f), 1, scratch), 1u);
@@ -264,7 +282,7 @@ void testExtractMissingTransform() {
     ExtractFixture fixture;
     Scene& scene = fixture.scene;
     const auto bare = scene.addEntity();
-    scene.addComponent<Renderable>(bare, Renderable { .castShadows = false, .receiveShadows = false });
+    scene.addComponent<Renderable>(bare, Renderable { .castShadows = false, .receiveShadows = false, .priority = 6 });
     const auto moved = scene.addEntity();
     scene.addComponent<Renderable>(moved);
     scene.addComponent<TransformComponent>(moved, Transform { .position = { 3, 4, 5 } });
@@ -276,8 +294,10 @@ void testExtractMissingTransform() {
             CHECK_EQ(object.model, glm::mat4(1.0f));
             CHECK(!object.castShadows);
             CHECK(!object.receiveShadows);
+            CHECK_EQ(object.priority, 6);
         } else {
             CHECK(near(glm::vec3(object.model[3]), glm::vec3(3, 4, 5)));
+            CHECK_EQ(object.priority, kDefaultPriority);
         }
         CHECK(!object.skinned());
     }
@@ -345,6 +365,7 @@ void runRenderPrepTests() {
     ailo::test::run("render_prep/testVisibilityIgnoresUnusedCascades", testVisibilityIgnoresUnusedCascades);
     ailo::test::run("render_prep/testSortKeyOrder", testSortKeyOrder);
     ailo::test::run("render_prep/testSortKeyDepth", testSortKeyDepth);
+    ailo::test::run("render_prep/testSortKeyPriority", testSortKeyPriority);
     ailo::test::run("render_prep/testSortKeyNegativeDepth", testSortKeyNegativeDepth);
     ailo::test::run("render_prep/testSelectDropsCulledLights", testSelectDropsCulledLights);
     ailo::test::run("render_prep/testSelectKeepsNearest", testSelectKeepsNearest);

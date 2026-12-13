@@ -329,15 +329,9 @@ void Renderer::prepare(RenderScene& scene, const RenderView& view) {
   prepareView(scene, view);
   prepareShadows(view, scene.sunDirection);
 
-  Frustum frustum = Frustum(view.projection * view.view);
-  const auto cascades = m_shadowMapManager.cascades();
-  std::array<Frustum, kMaxShadowCascades> cascadesFrustum;
-  for (size_t i = 0; i < cascades.size(); i++) {
-    cascadesFrustum[i] = Frustum(cascades[i].viewProjection);
-  }
-
+  const Frustum frustum = Frustum(view.projection * view.view);
   prepareLights(scene.lights, view, frustum);
-  prepareObjects(scene.objects, view.view, frustum, { cascadesFrustum.data(), cascades.size() });
+  prepareObjects(scene.objects, view.view, frustum, m_shadowMapManager.cascadeFrustums());
   prepareSkybox(scene.skybox);
   uploadFrameData();
 }
@@ -363,8 +357,8 @@ void Renderer::prepareView(const RenderScene& scene, const RenderView& view) {
 
 void Renderer::prepareLights(std::span<RenderLight> lights, const RenderView& view, const Frustum& viewFrustum) {
   const glm::vec3 cameraPosition(m_perViewUniformBufferData.viewInverse[3]);
-  const auto lightCount = static_cast<uint32_t>(
-    selectVisibleLights(lights, viewFrustum, cameraPosition, m_lightUniformsBufferData.size(), m_lightDistances));
+  const auto lightCount =
+    selectVisibleLights(lights, viewFrustum, cameraPosition, kLightUniformArraySize, m_lightDistances);
 
   m_froxelLights.clear();
   for (uint32_t i = 0; i < lightCount; i++) {
@@ -372,7 +366,7 @@ void Renderer::prepareLights(std::span<RenderLight> lights, const RenderView& vi
     m_lightUniformsBufferData[i] = toLightUniform(light);
     m_froxelLights.push_back(toFroxelLight(light));
   }
-  m_perViewUniformBufferData.lightCount = lightCount;
+  m_perViewUniformBufferData.lightCount = static_cast<uint32_t>(lightCount);
 
   m_froxelizer.prepare(glm::uvec2(glm::max(view.extent, glm::ivec2(0))), view.projection, m_settings.froxels);
   m_froxelizer.froxelize(m_froxelLights, view.view);
@@ -468,7 +462,7 @@ void Renderer::prepareObjects(std::span<const RenderObject> objects, const glm::
       entry.indexCount = indexCount;
       entry.indexOffset = indexOffset;
       entry.visibility = visibility;
-      entry.sortKey = makeSortKey(material.getBlendingMode(), viewDepth);
+      entry.sortKey = makeSortKey(material.getBlendingMode(), object.priority, viewDepth);
     }
   }
 

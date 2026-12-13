@@ -10,6 +10,7 @@
 #include <glm/vec3.hpp>
 
 #include "common/AABB.h"
+#include "common/Frustum.h"
 
 namespace ailo {
 
@@ -45,10 +46,10 @@ class ShadowMapManager {
 public:
     ShadowMapManager() = default;
 
-    // lightDirection is the direction the light travels. tileSize is the resolution of one cascade.
     void update(const RenderView& camera, const glm::vec3& lightDirection, const ShadowSettings& settings, uint32_t tileSize);
 
     std::span<const ShadowCascade> cascades() const { return { m_cascades.data(), m_cascadeCount }; }
+    std::span<const Frustum> cascadeFrustums() const { return { m_cascadeFrustums.data(), m_cascadeCount }; }
 
     static std::array<float, kMaxShadowCascades + 1> computeSplits(uint8_t cascadeCount, float zNear, float zFar, float lambda = 0.75f) {
         cascadeCount = std::clamp(cascadeCount, static_cast<uint8_t>(1), kMaxShadowCascades);
@@ -67,6 +68,7 @@ public:
 
 private:
     std::array<ShadowCascade, kMaxShadowCascades> m_cascades {};
+    std::array<Frustum, kMaxShadowCascades> m_cascadeFrustums {};
     uint32_t m_cascadeCount = 0;
 };
 

@@ -69,6 +69,7 @@ namespace ailo {
             cascade.projection = glm::ortho(-radius, radius, -radius, radius, 0.0f, backDistance + radius);
             cascade.projection[1][1] *= -1.0f;
             cascade.viewProjection = cascade.projection * cascade.view;
+            m_cascadeFrustums[i] = Frustum(cascade.viewProjection);
         }
     }
 

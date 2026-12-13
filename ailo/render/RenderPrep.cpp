@@ -13,7 +13,8 @@ namespace ailo {
 
 namespace {
 
-constexpr uint64_t kSortKeyMasked = 1ull << 62;
+constexpr uint64_t kSortKeyMasked = 1ull << 59;
+constexpr uint32_t kSortKeyPriorityShift = 60;
 constexpr uint64_t kSortKeyBlended = 1ull << 63;
 
 float distanceToSurface(const glm::vec4& sphere, const glm::vec3& point) {
@@ -41,11 +42,12 @@ uint32_t computeVisibility(const Aabb& worldBounds, bool castShadows, bool skinn
   return visibility;
 }
 
-uint64_t makeSortKey(material::BlendingMode blending, float viewDepth) {
+uint64_t makeSortKey(material::BlendingMode blending, uint8_t priority, float viewDepth) {
+  const uint64_t priorityBits = static_cast<uint64_t>(std::min(priority, kLowestPriority)) << kSortKeyPriorityShift;
   const uint32_t depthBits = std::bit_cast<uint32_t>(std::max(viewDepth, 0.0f));
-  if (material::isBlended(blending)) return kSortKeyBlended | (UINT32_MAX - depthBits);
-  if (blending == material::BlendingMode::Masked) return kSortKeyMasked | depthBits;
-  return depthBits;
+  if (material::isBlended(blending)) return kSortKeyBlended | priorityBits | (UINT32_MAX - depthBits);
+  if (blending == material::BlendingMode::Masked) return priorityBits | kSortKeyMasked | depthBits;
+  return priorityBits | depthBits;
 }
 
 bool isBlendedSortKey(uint64_t key) {
@@ -76,15 +78,17 @@ size_t selectVisibleLights(std::span<RenderLight> lights, const Frustum& frustum
   const auto visibleEnd = std::ranges::partition(lights,
     [&](const RenderLight& light) { return frustum.intersects(light.sphere); }).begin();
   const std::span<RenderLight> visible(lights.begin(), visibleEnd);
+  if (visible.size() <= maxCount) return visible.size();
 
   distances.resize(visible.size());
   for (size_t i = 0; i < visible.size(); i++) {
     distances[i] = distanceToSurface(visible[i].sphere, cameraPosition);
   }
-  std::ranges::sort(std::views::zip(visible, distances), {},
+  auto lightsAndDistances = std::views::zip(visible, distances);
+  std::ranges::nth_element(lightsAndDistances, lightsAndDistances.begin() + static_cast<ptrdiff_t>(maxCount), {},
     [](const auto& lightAndDistance) { return std::get<1>(lightAndDistance); });
 
-  return std::min(visible.size(), maxCount);
+  return maxCount;
 }
 
 }

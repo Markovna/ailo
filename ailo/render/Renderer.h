@@ -288,7 +288,7 @@ private:
   Shared<gpu::Texture> m_hdrColor;
   Unique<gpu::Texture> m_hdrDepth;
   Unique<gpu::RenderTarget> m_hdrRenderTarget;
-  glm::ivec2 m_hdrExtent;
+  glm::ivec2 m_hdrExtent{};
   AssetPtr<MaterialInstance> m_tonemapMaterial;
 
   AssetPtr<MaterialInstance> m_skyboxMaterial;

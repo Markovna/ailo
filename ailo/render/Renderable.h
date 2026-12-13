@@ -3,6 +3,7 @@
 #include "MaterialInstance.h"
 #include "Mesh.h"
 #include "RenderPrimitive.h"
+#include "RenderScene.h"
 #include "Skin.h"
 #include "ecs/Scene.h"
 
@@ -14,6 +15,7 @@ struct Renderable {
 
     bool castShadows = true;
     bool receiveShadows = true;
+    uint8_t priority = kDefaultPriority;
 
     AssetPtr<Skin> skin;
     Entity skeleton = entt::null;

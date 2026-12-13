@@ -52,6 +52,9 @@ struct RenderLight {
   glm::vec4 sphere = glm::vec4(0.0f);
 };
 
+inline constexpr uint8_t kDefaultPriority = 4;
+inline constexpr uint8_t kLowestPriority = 7;
+
 struct RenderObject {
   glm::mat4 model = glm::mat4(1.0f);
   const Mesh* mesh = nullptr;
@@ -59,6 +62,7 @@ struct RenderObject {
   std::span<const AssetPtr<MaterialInstance>> materials;
   bool castShadows = true;
   bool receiveShadows = true;
+  uint8_t priority = kDefaultPriority;
   // Skinned objects only. Both live in the Renderable until the bone matrices get a renderer-owned buffer.
   BufferHandle boneBuffer {};
   DescriptorSet* boneDescriptorSet = nullptr;
