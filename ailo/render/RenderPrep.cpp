@@ -27,10 +27,10 @@ float clampSpotAngle(float angle) {
   return std::clamp(std::abs(angle), glm::radians(0.5f), glm::half_pi<float>());
 }
 
-uint32_t computeVisibility(const Aabb& worldBounds, bool castShadows, bool skinned, const Frustum& frustum, std::span<const Frustum> cascades) {
+uint32_t computeVisibility(const Aabb& worldBounds, bool castShadows, bool culling, const Frustum& frustum, std::span<const Frustum> cascades) {
   const auto cascadeCount = static_cast<uint32_t>(cascades.size());
-  if (skinned) {
-    return visibleInCascade(cascadeCount) - 1u;
+  if (!culling) {
+    return castShadows ? visibleInCascade(cascadeCount) - 1u : kVisibleInView;
   }
 
   uint32_t visibility = frustum.intersects(worldBounds) ? kVisibleInView : 0u;

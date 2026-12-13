@@ -24,8 +24,8 @@ constexpr uint32_t visibleInCascade(uint32_t cascade) {
   return 1u << (cascade + 1);
 }
 
-// Skinned objects are visible everywhere: their bind-pose bounds don't follow the animation.
-uint32_t computeVisibility(const Aabb& worldBounds, bool castShadows, bool skinned, const Frustum& frustum, std::span<const Frustum> cascades);
+// Without culling, worldBounds is ignored: visible in the view, and in every cascade when castShadows.
+uint32_t computeVisibility(const Aabb& worldBounds, bool castShadows, bool culling, const Frustum& frustum, std::span<const Frustum> cascades);
 
 uint64_t makeSortKey(material::BlendingMode blending, uint8_t priority, float viewDepth);
 bool isBlendedSortKey(uint64_t key);

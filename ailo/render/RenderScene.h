@@ -62,6 +62,7 @@ struct RenderObject {
   std::span<const AssetPtr<MaterialInstance>> materials;
   bool castShadows = true;
   bool receiveShadows = true;
+  bool culling = true;
   uint8_t priority = kDefaultPriority;
   // Skinned objects only. Both live in the Renderable until the bone matrices get a renderer-owned buffer.
   BufferHandle boneBuffer {};

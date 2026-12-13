@@ -15,6 +15,7 @@ struct Renderable {
 
     bool castShadows = true;
     bool receiveShadows = true;
+    bool culling = true;
     uint8_t priority = kDefaultPriority;
 
     AssetPtr<Skin> skin;

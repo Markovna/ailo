@@ -402,10 +402,11 @@ void Renderer::prepareObjects(std::span<const RenderObject> objects, const glm::
     const Mesh* mesh = object.mesh;
     const glm::mat4& model = object.model;
 
-    const Aabb bounds = skinned ? Aabb {} : mesh->bounds.transformed(model);
-    const uint32_t visibility = computeVisibility(bounds, object.castShadows, skinned, frustum, cascades);
+    const bool culling = object.culling && !skinned;
+    const Aabb bounds = culling ? mesh->bounds.transformed(model) : Aabb {};
+    const uint32_t visibility = computeVisibility(bounds, object.castShadows, culling, frustum, cascades);
     if (!visibility) continue;
-    const glm::vec3 center = skinned ? glm::vec3(model[3]) : bounds.center();
+    const glm::vec3 center = culling ? bounds.center() : glm::vec3(model[3]);
 
     const uint32_t objectIndex = m_objectCount++;
     auto& uniformBufferData = m_perObjectUniformBufferData[objectIndex];

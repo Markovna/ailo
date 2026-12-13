@@ -44,34 +44,34 @@ struct TestFrusta {
 
 void testVisibilityInsideView() {
     const TestFrusta frusta;
-    CHECK_EQ(computeVisibility(box({ 0, 0, -10 }), true, false, frusta.view, frusta.cascades), kVisibleInView | visibleInCascade(0));
+    CHECK_EQ(computeVisibility(box({ 0, 0, -10 }), true, true, frusta.view, frusta.cascades), kVisibleInView | visibleInCascade(0));
 }
 
 void testVisibilityOutsideView() {
     const TestFrusta frusta;
     // Right of the view frustum (x = 10 at z = -10), inside cascade 1 only.
-    CHECK_EQ(computeVisibility(box({ 20, 0, -10 }), true, false, frusta.view, frusta.cascades), visibleInCascade(1));
-    CHECK_EQ(computeVisibility(box({ 0, 0, 10 }), true, false, frusta.view, frusta.cascades), 0u);
+    CHECK_EQ(computeVisibility(box({ 20, 0, -10 }), true, true, frusta.view, frusta.cascades), visibleInCascade(1));
+    CHECK_EQ(computeVisibility(box({ 0, 0, 10 }), true, true, frusta.view, frusta.cascades), 0u);
 }
 
 void testVisibilityNoShadowCasting() {
     const TestFrusta frusta;
-    CHECK_EQ(computeVisibility(box({ 0, 0, -10 }), false, false, frusta.view, frusta.cascades), kVisibleInView);
-    CHECK_EQ(computeVisibility(box({ 20, 0, -10 }), false, false, frusta.view, frusta.cascades), 0u);
+    CHECK_EQ(computeVisibility(box({ 0, 0, -10 }), false, true, frusta.view, frusta.cascades), kVisibleInView);
+    CHECK_EQ(computeVisibility(box({ 20, 0, -10 }), false, true, frusta.view, frusta.cascades), 0u);
 }
 
-void testVisibilitySkinned() {
+void testVisibilityNoCulling() {
     const TestFrusta frusta;
     const uint32_t all = kVisibleInView | visibleInCascade(0) | visibleInCascade(1);
-    CHECK_EQ(computeVisibility(box({ 0, 0, 10 }), true, true, frusta.view, frusta.cascades), all);
-    CHECK_EQ(computeVisibility(box({ 0, 0, 10 }), false, true, frusta.view, frusta.cascades), all);
+    CHECK_EQ(computeVisibility(box({ 0, 0, 10 }), true, false, frusta.view, frusta.cascades), all);
+    CHECK_EQ(computeVisibility(box({ 0, 0, 10 }), false, false, frusta.view, frusta.cascades), kVisibleInView);
 }
 
 void testVisibilityIgnoresUnusedCascades() {
     const TestFrusta frusta;
     const std::span<const Frustum> firstCascade(frusta.cascades.data(), 1);
-    CHECK_EQ(computeVisibility(box({ 20, 0, -10 }), true, false, frusta.view, firstCascade), 0u);
-    CHECK_EQ(computeVisibility(box({ 0, 0, 10 }), true, true, frusta.view, firstCascade), kVisibleInView | visibleInCascade(0));
+    CHECK_EQ(computeVisibility(box({ 20, 0, -10 }), true, true, frusta.view, firstCascade), 0u);
+    CHECK_EQ(computeVisibility(box({ 0, 0, 10 }), true, false, frusta.view, firstCascade), kVisibleInView | visibleInCascade(0));
 }
 
 void testSortKeyOrder() {
@@ -282,7 +282,7 @@ void testExtractMissingTransform() {
     ExtractFixture fixture;
     Scene& scene = fixture.scene;
     const auto bare = scene.addEntity();
-    scene.addComponent<Renderable>(bare, Renderable { .castShadows = false, .receiveShadows = false, .priority = 6 });
+    scene.addComponent<Renderable>(bare, Renderable { .castShadows = false, .receiveShadows = false, .culling = false, .priority = 6 });
     const auto moved = scene.addEntity();
     scene.addComponent<Renderable>(moved);
     scene.addComponent<TransformComponent>(moved, Transform { .position = { 3, 4, 5 } });
@@ -294,9 +294,11 @@ void testExtractMissingTransform() {
             CHECK_EQ(object.model, glm::mat4(1.0f));
             CHECK(!object.castShadows);
             CHECK(!object.receiveShadows);
+            CHECK(!object.culling);
             CHECK_EQ(object.priority, 6);
         } else {
             CHECK(near(glm::vec3(object.model[3]), glm::vec3(3, 4, 5)));
+            CHECK(object.culling);
             CHECK_EQ(object.priority, kDefaultPriority);
         }
         CHECK(!object.skinned());
@@ -361,7 +363,7 @@ void runRenderPrepTests() {
     ailo::test::run("render_prep/testVisibilityInsideView", testVisibilityInsideView);
     ailo::test::run("render_prep/testVisibilityOutsideView", testVisibilityOutsideView);
     ailo::test::run("render_prep/testVisibilityNoShadowCasting", testVisibilityNoShadowCasting);
-    ailo::test::run("render_prep/testVisibilitySkinned", testVisibilitySkinned);
+    ailo::test::run("render_prep/testVisibilityNoCulling", testVisibilityNoCulling);
     ailo::test::run("render_prep/testVisibilityIgnoresUnusedCascades", testVisibilityIgnoresUnusedCascades);
     ailo::test::run("render_prep/testSortKeyOrder", testSortKeyOrder);
     ailo::test::run("render_prep/testSortKeyDepth", testSortKeyDepth);
