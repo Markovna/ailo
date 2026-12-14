@@ -133,14 +133,12 @@ vk::Result SwapChain::acquireNextImage(CommandBuffer& commandBuffer, uint64_t ti
         return vk::Result::eErrorOutOfDateKHR;
     }
 
-    vk::UniqueSemaphore acquireSemaphore = m_device->createSemaphoreUnique(vk::SemaphoreCreateInfo{});
-
     uint32_t imageIndex = 0;
-    const auto result = m_device->acquireNextImageKHR(m_swapchain, timeout, acquireSemaphore.get(), nullptr, &imageIndex);
+    const auto result = m_device->acquireNextImageKHR(m_swapchain, timeout, commandBuffer.acquireSemaphore(), nullptr, &imageIndex);
     if (result == vk::Result::eSuccess || result == vk::Result::eSuboptimalKHR) {
         m_currentImageIndex = imageIndex;
         // The frame's submit waits for the image to be released by the presentation engine.
-        commandBuffer.setSubmitSignal(std::move(acquireSemaphore));
+        commandBuffer.waitForAcquire();
     }
 
     if (result == vk::Result::eErrorOutOfDateKHR || result == vk::Result::eErrorSurfaceLostKHR) {

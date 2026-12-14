@@ -47,7 +47,7 @@ CommandsPool::CommandsPool(vk::Device device, vk::CommandPool commandPool) :
     m_commandBuffers.reserve(numCommandBuffers);
     auto commandBuffers = device.allocateCommandBuffers(allocInfo);
     for (auto&& cb : commandBuffers) {
-        m_commandBuffers.emplace_back(std::move(cb), m_timeline);
+        m_commandBuffers.emplace_back(std::move(cb), m_timeline, device.createSemaphore(vk::SemaphoreCreateInfo{}));
     }
 }
 
@@ -97,6 +97,7 @@ void CommandsPool::gc() {
 void CommandsPool::destroy() {
     for (auto& cb : m_commandBuffers) {
         cb.reset();
+        m_device.destroySemaphore(cb.acquireSemaphore());
     }
     m_commandBuffers.clear();
 
@@ -110,7 +111,6 @@ void CommandBuffer::reset() {
     m_commandBuffer.reset();
     m_submitted = false;
 
-    m_submitSemaphore.reset();
     releaseAcquired();
 }
 

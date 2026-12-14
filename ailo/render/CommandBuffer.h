@@ -8,9 +8,10 @@ namespace ailo {
 
 class CommandBuffer {
 public:
-    CommandBuffer(vk::CommandBuffer commandBuffer, vk::Semaphore timeline) :
+    CommandBuffer(vk::CommandBuffer commandBuffer, vk::Semaphore timeline, vk::Semaphore acquireSemaphore) :
         m_commandBuffer(commandBuffer),
-        m_timeline(timeline) {
+        m_timeline(timeline),
+        m_acquireSemaphore(acquireSemaphore) {
 
     }
 
@@ -40,10 +41,10 @@ public:
         m_waitStages.push_back(waitStageMask);
     }
 
-    void setSubmitSignal(vk::UniqueSemaphore semaphore) {
-        m_submitSemaphore = std::move(semaphore);
+    vk::Semaphore acquireSemaphore() const { return m_acquireSemaphore; }
 
-        addWait(m_submitSemaphore.get(), vk::PipelineStageFlagBits::eColorAttachmentOutput);
+    void waitForAcquire() {
+        addWait(m_acquireSemaphore, vk::PipelineStageFlagBits::eColorAttachmentOutput);
     }
 
     void reset();
@@ -60,7 +61,7 @@ private:
     vk::Semaphore m_timeline;
     uint64_t m_serial = 0;
     bool m_submitted = false;
-    vk::UniqueSemaphore m_submitSemaphore;
+    vk::Semaphore m_acquireSemaphore;
     std::vector<vk::Semaphore> m_waitSemaphores;
     std::vector<vk::PipelineStageFlags> m_waitStages;
     std::vector<Shared<Resource>> m_acquired;
