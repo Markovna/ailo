@@ -55,6 +55,22 @@ void cycleClips(Scene& scene, Entity entity, AssetStorage<AnimGraph>& graphs) {
     animator->setGraph(graphs.emplace(noname_t {}, AnimGraph::Builder {}.root(std::move(machine)).build()));
 }
 
+void addPointLight(Scene& scene, const glm::vec3& position, const PointLight& light) {
+    const Entity entity = scene.addEntity();
+    scene.addComponent<TransformComponent>(entity, Transform { .position = position });
+    scene.addComponent<PointLight>(entity, light);
+}
+
+void addSpotLight(Scene& scene, const glm::vec3& position, const glm::vec3& direction, const SpotLight& light) {
+    const Entity entity = scene.addEntity();
+    // Spots are round, so roll doesn't matter. +X up keeps quatLookAt well defined for the vertical ones.
+    scene.addComponent<TransformComponent>(entity, Transform {
+        .position = position,
+        .rotation = glm::quatLookAt(glm::normalize(direction), glm::vec3(1.0f, 0.0f, 0.0f)),
+    });
+    scene.addComponent<SpotLight>(entity, light);
+}
+
 void setupScene(Scene& scene, AssetServer& server, AssetStorage<Mesh>& meshes,
                 AssetStorage<MaterialInstance>& materialInstances, AssetStorage<AnimGraph>& graphs,
                 RenderAPI& api) {
