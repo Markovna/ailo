@@ -128,19 +128,22 @@ void GpuTimer::resolve(uint32_t frameIndex) {
         return;
     }
 
-    std::vector<GpuTiming> timings;
-    timings.reserve(frame.scopes.size());
+    m_timings.resize(frame.scopes.size());
     for (size_t i = 0; i < frame.scopes.size(); i++) {
+        const Scope& scope = frame.scopes[i];
+        GpuTiming& timing = m_timings[i];
         const uint64_t elapsed = (ticks[i * 2 + 1] - ticks[i * 2]) & m_validMask;
-        float ms = static_cast<float>(static_cast<double>(elapsed) * m_nsPerTick * 1e-6);
+        const float ms = static_cast<float>(static_cast<double>(elapsed) * m_nsPerTick * 1e-6);
 
         // Smooth only while the frame keeps the same shape, so scopes don't blend into unrelated ones.
-        if (i < m_timings.size() && m_timings[i].name == frame.scopes[i].name) {
-            ms = m_timings[i].ms + (ms - m_timings[i].ms) * kSmoothing;
+        if (timing.name == scope.name) {
+            timing.ms += (ms - timing.ms) * kSmoothing;
+        } else {
+            timing.name = scope.name;
+            timing.ms = ms;
         }
-        timings.push_back({ frame.scopes[i].name, frame.scopes[i].depth, ms });
+        timing.depth = scope.depth;
     }
-    m_timings = std::move(timings);
 }
 
 }
