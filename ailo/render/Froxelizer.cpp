@@ -9,6 +9,8 @@
 #include <glm/mat3x3.hpp>
 #include <glm/matrix.hpp>
 
+#include "utils/Tracing.h"
+
 namespace ailo {
 
 namespace {
@@ -167,6 +169,8 @@ void Froxelizer::computeBoundingSpheres(const glm::mat4& projection) {
 }
 
 void Froxelizer::froxelize(std::span<const FroxelLight> lights, const glm::mat4& view) {
+  AILO_TRACING(AILO_TRACING_CATEGORY_RENDER);
+
   if (!m_valid) {
     m_recordCount = 0;
     return;

@@ -10,6 +10,7 @@
 #include "MaterialInstance.h"
 #include "SwapChain.h"
 #include "utils/Log.h"
+#include "utils/Tracing.h"
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "ShadowMapManager.h"
@@ -117,6 +118,8 @@ Renderer::Renderer(RenderAPI* renderApi, AssetServer& server, AssetStorage<Mater
 Renderer::~Renderer() = default;
 
 void Renderer::render(const Unique<gpu::SwapChain>& swapChain, RenderScene& scene, const RenderView& view) {
+  AILO_TRACING(AILO_TRACING_CATEGORY_RENDER);
+
   if (!beginFrame(swapChain)) {
     return;
   }
@@ -145,6 +148,8 @@ bool Renderer::beginFrame(const SwapChainHandle& swapChain) {
 }
 
 void Renderer::shadowPass() {
+  AILO_TRACING(AILO_TRACING_CATEGORY_RENDER);
+
   RenderAPI* backend = m_renderAPI;
 
   const uint32_t tileSize = m_settings.shadowMapSize;
@@ -193,6 +198,8 @@ void Renderer::shadowPass() {
 }
 
 void Renderer::colorPass() {
+  AILO_TRACING(AILO_TRACING_CATEGORY_RENDER);
+
   RenderAPI* backend = m_renderAPI;
 
   RenderPassDescription renderPass {};
@@ -286,6 +293,8 @@ void Renderer::endFrame() {
 }
 
 void Renderer::prepare(RenderScene& scene, const RenderView& view) {
+  AILO_TRACING(AILO_TRACING_CATEGORY_RENDER);
+
   prepareView(scene, view);
   prepareShadows(view, scene.sunDirection);
 

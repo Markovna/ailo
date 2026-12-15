@@ -18,6 +18,7 @@
 
 #include "PhysicsMath.h"
 #include "utils/Log.h"
+#include "utils/Tracing.h"
 
 namespace ailo {
 
@@ -104,6 +105,8 @@ PhysicsWorld::PhysicsWorld(const PhysicsSettings& settings) : m_settings(setting
 PhysicsWorld::~PhysicsWorld() = default;
 
 void PhysicsWorld::step(float dt) {
+    AILO_TRACING(AILO_TRACING_CATEGORY_PHYSICS);
+
     const auto start = std::chrono::steady_clock::now();
 
     const JPH::EPhysicsUpdateError error =

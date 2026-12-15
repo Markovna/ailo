@@ -4,6 +4,7 @@
 #include <ranges>
 #include <stdexcept>
 
+#include "utils/Tracing.h"
 #include "utils/Utils.h"
 
 namespace ailo {
@@ -37,6 +38,7 @@ void App::run() {
     while (!control.exitRequested) {
         update();
         tick.current++;
+        AILO_TRACING_FRAME();
     }
 
     validate(std::array { Stage::Shutdown });
@@ -44,6 +46,8 @@ void App::run() {
 }
 
 void App::update() {
+    AILO_TRACING(AILO_TRACING_CATEGORY_APP);
+
     for (auto stage : kFrameStages) {
         if (stage == Stage::FixedUpdate) {
             runFixedStages();
@@ -54,6 +58,8 @@ void App::update() {
 }
 
 void App::runFixedStages() {
+    AILO_TRACING(AILO_TRACING_CATEGORY_APP);
+
     auto& fixed = m_world.resource<FixedTime>();
     if (fixed.step <= 0.0f) {
         throw std::logic_error("FixedTime::step must be positive");

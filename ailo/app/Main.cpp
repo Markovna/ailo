@@ -1,5 +1,7 @@
 #include "Main.h"
 
+#include "utils/Tracing.h"
+
 #if defined(__ANDROID__)
 
 #include <android_native_app_glue.h>
@@ -20,6 +22,10 @@ android_app* androidApp() {
 
 extern "C" void android_main(android_app* app) {
     ailo::g_app = app;
+
+#if defined(AILO_TRACING_ENABLED)
+    ailo::tracing::initialize();
+#endif
 
     char name[] = "ailo";
     char* argv[] = { name, nullptr };
@@ -43,6 +49,9 @@ extern "C" void android_main(android_app* app) {
 #else
 
 int main(int argc, char** argv) {
+#if defined(AILO_TRACING_ENABLED)
+    ailo::tracing::initialize();
+#endif
     return ailoMain(argc, argv);
 }
 

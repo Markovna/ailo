@@ -200,6 +200,7 @@ add_library(ailo STATIC
     common/BoundingSphere.h
         utils/Log.cpp
         utils/Log.h
+        utils/Tracing.h
         render/Color.h
 )
 
@@ -251,6 +252,17 @@ else()
         target_link_libraries(ailo PRIVATE "-framework Cocoa" "-framework QuartzCore")
     else()
         target_sources(ailo PRIVATE render/vulkan/platform/VulkanPlatformLinux.cpp)
+    endif()
+endif()
+
+if(AILO_ENABLE_TRACING)
+    if(WIN32)
+        target_sources(ailo PRIVATE utils/TracyTracing.cpp)
+        target_link_libraries(ailo PRIVATE Tracy::TracyClient)
+        # PUBLIC so that AILO_TRACING also records in games.
+        target_compile_definitions(ailo PUBLIC AILO_TRACING_ENABLED)
+    else()
+        message(STATUS "AILO_ENABLE_TRACING: no profiler backend for ${CMAKE_SYSTEM_NAME}, AILO_TRACING does nothing")
     endif()
 endif()
 

@@ -106,6 +106,18 @@ set(JPH_USE_MTL OFF CACHE BOOL "" FORCE)
 set(JPH_USE_CPU_COMPUTE OFF CACHE BOOL "" FORCE)
 add_subdirectory(third_party/JoltPhysics/Build)
 
+option(AILO_ENABLE_TRACING "Record AILO_TRACING scopes in the platform's profiler (Tracy on Windows)" OFF)
+if(AILO_ENABLE_TRACING AND WIN32)
+    # Cache defaults without FORCE, so they can be overridden when configuring.
+    set(TRACY_ENABLE ON CACHE BOOL "Enable profiling")
+    set(TRACY_ON_DEMAND ON CACHE BOOL "Record only while a viewer is connected")
+    set(TRACY_ONLY_LOCALHOST ON CACHE BOOL "Only listen on the localhost interface")
+    set(TRACY_NO_BROADCAST ON CACHE BOOL "Don't announce the game on the local network")
+    set(BUILD_SHARED_LIBS OFF)
+    add_subdirectory(third_party/tracy)
+    unset(BUILD_SHARED_LIBS)
+endif()
+
 add_subdirectory(libs/fileio)
 add_subdirectory(libs/testing)
 
@@ -227,3 +239,5 @@ endif()
 
 add_subdirectory(samples/sandbox)
 add_subdirectory(samples/asteroids)
+add_subdirectory(samples/animations)
+add_subdirectory(samples/sponza)
