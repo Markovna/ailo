@@ -6,6 +6,7 @@
 #define AILO_TRACING_CATEGORY_PLATFORM   "ailo/Platform"
 #define AILO_TRACING_CATEGORY_ASSETS     "ailo/Assets"
 #define AILO_TRACING_CATEGORY_RENDER     "ailo/Render"
+#define AILO_TRACING_CATEGORY_GRAPHICS   "ailo/Graphics"
 #define AILO_TRACING_CATEGORY_PHYSICS    "ailo/Physics"
 #define AILO_TRACING_CATEGORY_ANIMATION  "ailo/Animation"
 #define AILO_TRACING_CATEGORY_UI         "ailo/UI"

@@ -12,6 +12,7 @@
 #include <vulkan/vulkan_format_traits.hpp>
 
 #include "entt/entity/view.hpp"
+#include "utils/Tracing.h"
 
 namespace ailo {
 

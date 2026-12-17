@@ -120,13 +120,15 @@ Renderer::~Renderer() = default;
 void Renderer::render(const Unique<gpu::SwapChain>& swapChain, RenderScene& scene, const RenderView& view) {
   AILO_TRACING(AILO_TRACING_CATEGORY_RENDER);
 
+  prepare(scene, view);
+
   if (!beginFrame(swapChain)) {
     return;
   }
 
   const RenderTargetHandle target = view.renderTarget ? view.renderTarget : swapChain->getRenderTarget();
 
-  prepare(scene, view);
+  uploadFrameData();
   updateHdrTarget(view.extent);
   shadowPass();
   colorPass();
@@ -144,6 +146,7 @@ void Renderer::addOverlayPass(OverlayPass pass) {
 }
 
 bool Renderer::beginFrame(const SwapChainHandle& swapChain) {
+  AILO_TRACING(AILO_TRACING_CATEGORY_RENDER);
   return m_renderAPI->beginFrame(swapChain);
 }
 
@@ -206,8 +209,7 @@ void Renderer::colorPass() {
   renderPass.color[0] = { .load = vk::AttachmentLoadOp::eClear, .store = vk::AttachmentStoreOp::eStore };
   renderPass.depth = { .load = vk::AttachmentLoadOp::eClear, .store = vk::AttachmentStoreOp::eDontCare };
 
-  const auto& clearColor = m_settings.clearColor;
-  backend->beginRenderPass(m_hdrRenderTarget, renderPass, clearColor);
+  backend->beginRenderPass(m_hdrRenderTarget, renderPass, m_settings.clearColor);
 
   PipelineState pipelineState {};
 
@@ -301,7 +303,6 @@ void Renderer::prepare(RenderScene& scene, const RenderView& view) {
   const Frustum frustum = Frustum(view.projection * view.view);
   prepareLights(scene.lights, view, frustum);
   prepareObjects(scene.objects, view.view, frustum, m_shadowMapManager.cascadeFrustums());
-  uploadFrameData();
 }
 
 void Renderer::prepareView(const RenderScene& scene, const RenderView& view) {
@@ -401,7 +402,6 @@ void Renderer::prepareObjects(std::span<const RenderObject> objects, const glm::
 
       auto& entry = m_renderData.emplace_back();
 
-      // TODO(render-extraction phase 3): bones move to a renderer-owned arena and this goes away.
       if (skinned) {
         DescriptorSet& objectDescriptor = *object.boneDescriptorSet;
         if (!objectDescriptor) {
@@ -438,6 +438,7 @@ void Renderer::prepareObjects(std::span<const RenderObject> objects, const glm::
 }
 
 void Renderer::uploadFrameData() {
+  AILO_TRACING(AILO_TRACING_CATEGORY_RENDER);
   auto& backend = *m_renderAPI;
 
   for (uint32_t i = 0; i < m_shadowsUniformsBufferData.cascadeCount; i++) {

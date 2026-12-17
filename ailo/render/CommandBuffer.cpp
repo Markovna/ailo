@@ -3,6 +3,8 @@
 #include <array>
 #include <cassert>
 
+#include "utils/Tracing.h"
+
 namespace ailo {
 
 void CommandBuffer::submit(vk::Queue& queue, vk::Semaphore signalSemaphore) {
@@ -76,6 +78,7 @@ void CommandsPool::next() {
 }
 
 void CommandsPool::waitForSerial(uint64_t serial) const {
+    AILO_TRACING(AILO_TRACING_CATEGORY_GRAPHICS);
     vk::SemaphoreWaitInfo waitInfo{};
     waitInfo.semaphoreCount = 1;
     waitInfo.pSemaphores = &m_timeline;

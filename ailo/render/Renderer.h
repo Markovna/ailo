@@ -259,9 +259,9 @@ private:
   void drawPostProcess(const MaterialInstance& material);
   void updateHdrTarget(glm::ivec2 extent);
 
-  PerObjectUniformBufferData m_perObjectUniformBufferData {32};
   // Entries of m_perObjectUniformBufferData filled this frame.
   uint32_t m_objectCount = 0;
+  PerObjectUniformBufferData m_perObjectUniformBufferData {32};
   PerViewUniforms m_perViewUniformBufferData {};
   std::array<PerViewUniforms, kMaxShadowCascades> m_shadowViewUniformBufferData {};
   std::array<LightUniform, kLightUniformArraySize> m_lightUniformsBufferData {};
@@ -269,14 +269,19 @@ private:
 
   Unique<gpu::Buffer> m_objectsUniformBufferHandle;
   Unique<gpu::Buffer> m_viewUniformBufferHandle;
-  std::array<Unique<gpu::Buffer>, kMaxShadowCascades> m_shadowViewUniformBufferHandles;
   Unique<gpu::Buffer> m_lightsUniformBufferHandle;
   Unique<gpu::Buffer> m_shadowsUniformBufferHandle;
+  Unique<gpu::Buffer> m_froxelBufferHandle;
+  Unique<gpu::Buffer> m_recordBufferHandle;
+  Unique<gpu::Buffer> m_dummyBonesBuffer;
+  std::array<Unique<gpu::Buffer>, kMaxShadowCascades> m_shadowViewUniformBufferHandles;
+
   Unique<gpu::DescriptorSetLayout> m_viewDescriptorSetLayout;
   Unique<gpu::DescriptorSetLayout> m_objectDescriptorSetLayout;
+  DescriptorSet m_objectDescriptorSet;
   DescriptorSet m_viewDescriptorSet;
   std::array<DescriptorSet, kMaxShadowCascades> m_shadowViewDescriptorSets;
-  DescriptorSet m_objectDescriptorSet;
+
   AssetPtr<Texture> m_iblDfgLut;
   AssetPtr<Texture> m_defaultIblSpecular;
 
@@ -286,19 +291,16 @@ private:
   Shared<gpu::Texture> m_hdrColor;
   Unique<gpu::Texture> m_hdrDepth;
   Unique<gpu::RenderTarget> m_hdrRenderTarget;
+
   glm::ivec2 m_hdrExtent{};
   AssetPtr<MaterialInstance> m_tonemapMaterial;
 
   RendererSettings m_settings;
   std::vector<OverlayPass> m_overlayPasses;
 
-  Unique<gpu::Buffer> m_dummyBonesBuffer;
-
   std::vector<float> m_lightDistances;
   std::vector<FroxelLight> m_froxelLights;
   Froxelizer m_froxelizer;
-  Unique<gpu::Buffer> m_froxelBufferHandle;
-  Unique<gpu::Buffer> m_recordBufferHandle;
 
   std::vector<RenderData> m_renderData;
   ShadowMapManager m_shadowMapManager;
