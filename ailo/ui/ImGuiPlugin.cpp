@@ -114,7 +114,6 @@ void ImGuiPlugin::build(App& app) {
     // Inserted after the RenderAPI, so the World destroys it before the device, after RenderPlugin's
     // shutdown has waited for the GPU.
     auto& imgui = app.insertResource<ImGuiRenderer>(&app.resource<RenderAPI>());
-    app.insertResource<InputCapture>();
 
     app.resource<Renderer>().addOverlayPass([&imgui](const RenderTargetHandle& target) {
         ImGui::Render();

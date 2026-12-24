@@ -1,9 +1,11 @@
 #pragma once
 
+#include <concepts>
 #include <format>
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 #include <vector>
 #include <entt/entt.hpp>
 
@@ -27,16 +29,7 @@ public:
 
     template<typename T, typename... Args>
     T& insertResource(Args&&... args) {
-        const auto id = entt::type_hash<T>::value();
-        if (m_index.contains(id)) {
-            throw std::runtime_error(std::format("resource already inserted: {}", entt::type_name<T>::value()));
-        }
-
-        auto holder = std::make_unique<Holder<T>>(std::forward<Args>(args)...);
-        T& ref = holder->value;
-        m_index[id] = m_resources.size();
-        m_resources.push_back(std::move(holder));
-        return ref;
+        return insertAs<T, T>(std::forward<Args>(args)...);
     }
 
     // Deduces the resource type from the value: insertResource(Tick { .current = 0 }).
@@ -46,13 +39,17 @@ public:
         return insertResource<std::remove_cvref_t<T>, T>(std::forward<T>(value));
     }
 
+    // Constructs a D that is found as B only: resource<D>() doesn't see it.
+    template<typename B, typename D, typename... Args>
+        requires std::derived_from<D, B>
+    D& insertResourceAs(Args&&... args) {
+        return insertAs<B, D>(std::forward<Args>(args)...);
+    }
+
     template<typename T>
     T* tryResource() {
         auto it = m_index.find(entt::type_hash<T>::value());
-        if (it == m_index.end()) {
-            return nullptr;
-        }
-        return &static_cast<Holder<T>*>(m_resources[it->second].get())->value;
+        return it != m_index.end() ? static_cast<T*>(it->second) : nullptr;
     }
 
     template<typename T>
@@ -90,9 +87,24 @@ private:
         T value;
     };
 
+    template<typename B, typename D, typename... Args>
+    D& insertAs(Args&&... args) {
+        const auto id = entt::type_hash<B>::value();
+        if (m_index.contains(id)) {
+            throw std::runtime_error(std::format("resource already inserted: {}", entt::type_name<B>::value()));
+        }
+
+        auto holder = std::make_unique<Holder<D>>(std::forward<Args>(args)...);
+        D& ref = holder->value;
+        m_resources.push_back(std::move(holder));
+        m_index[id] = static_cast<B*>(&ref);
+        return ref;
+    }
+
     Scene m_scene;
     std::vector<std::unique_ptr<HolderBase>> m_resources;
-    entt::dense_map<entt::id_type, size_t> m_index;
+    // Each pointer was converted to the type it is registered as, which may not be at offset 0 of the resource.
+    entt::dense_map<entt::id_type, void*> m_index;
 };
 
 inline World::~World() {

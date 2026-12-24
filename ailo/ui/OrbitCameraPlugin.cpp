@@ -44,19 +44,9 @@ struct OrbitCameraInput {
     std::vector<uint32_t> touches;
 };
 
-bool mouseCaptured(World& world) {
-    auto* capture = world.tryResource<InputCapture>();
-    return capture && capture->mouse;
-}
-
-bool keyboardCaptured(World& world) {
-    auto* capture = world.tryResource<InputCapture>();
-    return capture && capture->keyboard;
-}
-
-void subscribeInput(World& world, InputSystem& input, OrbitCameraInput& state) {
-    input.subscribe<MouseButtonPressedEvent>([&world, &input, &state](const MouseButtonPressedEvent& e) {
-        if (state.mode != DragMode::None || mouseCaptured(world)) {
+void subscribeInput(InputSystem& input, const InputCapture& capture, OrbitCameraInput& state) {
+    input.subscribe<MouseButtonPressedEvent>([&input, &capture, &state](const MouseButtonPressedEvent& e) {
+        if (state.mode != DragMode::None || capture.mouse) {
             return;
         }
         if (e.button == MouseButton::Left && input.isKeyPressed(KeyCode::LeftAlt)) {
@@ -94,8 +84,8 @@ void subscribeInput(World& world, InputSystem& input, OrbitCameraInput& state) {
         }
     });
 
-    input.subscribe<MouseScrolledEvent>([&world, &state](const MouseScrolledEvent& e) {
-        if (mouseCaptured(world)) {
+    input.subscribe<MouseScrolledEvent>([&capture, &state](const MouseScrolledEvent& e) {
+        if (capture.mouse) {
             return;
         }
         (state.mode == DragMode::Look ? state.flyScroll : state.scroll) += static_cast<float>(e.yOffset);
@@ -105,10 +95,10 @@ void subscribeInput(World& world, InputSystem& input, OrbitCameraInput& state) {
 // Runs in Update, after ImGui's NewFrame has seen this frame's presses, so InputCapture::mouse tells whether a new
 // touch landed on UI. Subscribing to the press event would only see the previous frame's capture, and a finger
 // doesn't hover before it touches.
-void gatherTouches(OrbitCameraInput& state, const InputSystem& input, World& world) {
-    const bool captured = mouseCaptured(world);
+void gatherTouches(OrbitCameraInput& state, const InputSystem& input, const InputCapture& capture) {
     for (const Touch& t : input.touches()) {
-        if (t.pressedThisFrame && !t.releasedThisFrame && !captured && !std::ranges::contains(state.touches, t.id)) {
+        if (t.pressedThisFrame && !t.releasedThisFrame && !capture.mouse &&
+            !std::ranges::contains(state.touches, t.id)) {
             state.touches.push_back(t.id);
         }
     }
@@ -196,13 +186,13 @@ void applyInput(OrbitCamera& orbit, const OrbitCameraInput& input) {
         orbit.minDistance, orbit.maxDistance);
 }
 
-void updateCameras(OrbitCameraInput& input, const InputSystem& keys, const Time& time, World& world,
-    Query<OrbitCamera, TransformComponent, Exclude<Disabled>> cameras) {
-    auto& registry = world.scene().registry();
-    gatherTouches(input, keys, world);
+void updateCameras(OrbitCameraInput& input, const InputSystem& keys, const InputCapture& capture, const Time& time,
+    Scene& scene, Query<OrbitCamera, TransformComponent, Exclude<Disabled>> cameras) {
+    auto& registry = scene.registry();
+    gatherTouches(input, keys, capture);
 
     const bool flying = input.mode == DragMode::Look;
-    const bool useKeys = !keyboardCaptured(world);
+    const bool useKeys = !capture.keyboard;
     const glm::vec3 move = useKeys ? flyDirection(keys) : glm::vec3(0.0f);
     const bool fast = useKeys && (keys.isKeyPressed(KeyCode::LeftShift) || keys.isKeyPressed(KeyCode::RightShift));
 
@@ -236,7 +226,7 @@ void updateCameras(OrbitCameraInput& input, const InputSystem& keys, const Time&
 void OrbitCameraPlugin::build(App& app) {
     auto& input = app.insertResource<OrbitCameraInput>();
 
-    subscribeInput(app.world(), app.resource<InputSystem>(), input);
+    subscribeInput(app.resource<InputSystem>(), app.resource<InputCapture>(), input);
 
     app.addSystem(Stage::Update, updateCameras, "OrbitCameraPlugin::updateCameras");
 }

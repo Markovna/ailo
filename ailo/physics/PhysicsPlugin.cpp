@@ -7,12 +7,12 @@ namespace ailo {
 
 namespace {
 
-void fixedUpdate(World& world, PhysicsWorld& physics, const FixedTime& fixed) {
-    physics::fixedUpdate(world.scene().registry(), physics, fixed.step);
+void fixedUpdate(Scene& scene, PhysicsWorld& physics, const FixedTime& fixed) {
+    physics::fixedUpdate(scene.registry(), physics, fixed.step);
 }
 
-void interpolate(World& world, const FixedTime& fixed) {
-    physics::interpolate(world.scene().registry(), fixed.alpha);
+void interpolate(Scene& scene, const FixedTime& fixed) {
+    physics::interpolate(scene.registry(), fixed.alpha);
 }
 
 }

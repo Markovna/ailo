@@ -4,7 +4,6 @@
 #include "Transform.h"
 #include "app/App.h"
 #include "assets/AssetPlugin.h"
-#include "platform/PlatformPlugin.h"
 #include "render/Skeleton.h"
 #include "utils/Tracing.h"
 

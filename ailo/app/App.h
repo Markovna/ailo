@@ -1,6 +1,5 @@
 #pragma once
 
-#include <algorithm>
 #include <array>
 #include <concepts>
 #include <cstdint>
@@ -8,11 +7,13 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "System.h"
+#include "Time.h"
 #include "World.h"
 
 namespace ailo {
@@ -38,18 +39,6 @@ struct AppControl {
 
 struct Tick {
     uint64_t current;
-};
-
-struct FixedTime {
-    float step = 1.0f / 60.0f;
-    float maxDelta = 0.25f;
-
-    float accumulator = 0.0f;
-    float alpha = 0.0f;
-    float elapsed = 0.0f;
-    uint64_t tick = 0;
-
-    void accumulate(float delta) { accumulator += std::min(delta, maxDelta); }
 };
 
 class App;
@@ -110,6 +99,19 @@ public:
     template<typename T>
     std::remove_cvref_t<T>& insertResource(T&& value) {
         return m_world.insertResource(std::forward<T>(value));
+    }
+
+    template<typename B, typename D, typename... Args>
+        requires std::derived_from<D, B>
+    D& insertResourceAs(Args&&... args) {
+        return m_world.insertResourceAs<B, D>(std::forward<Args>(args)...);
+    }
+
+    // Resolves the parameters of f now, so the resources it needs must already be inserted. Throws if one is missing,
+    // naming the system and the resource. A T* parameter stays null if T is inserted later.
+    template<typename F>
+    BoundSystem bind(F&& f, std::string_view name = {}) {
+        return bindSystem(m_world, std::forward<F>(f), name);
     }
 
     template<typename T>

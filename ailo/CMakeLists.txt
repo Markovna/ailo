@@ -164,6 +164,7 @@ add_library(ailo STATIC
     app/Main.cpp
     app/Main.h
     app/System.h
+    app/Time.h
     app/World.h
     assets/AssetPlugin.cpp
     assets/AssetPlugin.h

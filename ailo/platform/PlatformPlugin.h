@@ -37,19 +37,7 @@ private:
     std::vector<std::function<void()>> m_surfaceLostListeners;
 };
 
-struct Time {
-    float delta = 0.0f;
-    float elapsed = 0.0f;
-
-    float maxDelta = 0.25f;
-    float speed = 1.0f;
-    bool paused = false;
-
-    float realDelta = 0.0f;
-    double realElapsed = 0.0;
-};
-
-// Resources: Platform, Window, InputSystem, Time.
+// Resources: Platform, Window, InputSystem, InputCapture (nothing captured, until a UI plugin writes to it), Time.
 // First:     pumps OS events into InputSystem, updates Time, requests exit when the window closes.
 // PreUpdate: InputSystem::processEvents (updates input state, notifies subscribers).
 struct PlatformPlugin {

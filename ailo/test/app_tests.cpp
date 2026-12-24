@@ -14,7 +14,6 @@ namespace {
 std::vector<std::string> g_log;
 
 struct Counter { int value = 0; };
-struct Time { float delta = 0.016f; float elapsed = 0.0f; };
 struct Position { float x = 0; };
 struct Velocity { float dx = 0; };
 
@@ -31,6 +30,28 @@ struct Renderer {
     explicit Renderer(Device& device) : device(device) { g_log.push_back("Renderer()"); }
     ~Renderer() { g_log.push_back("~Renderer()"); }
     Device& device;
+};
+
+// Has no virtual destructor, and isn't at offset 0 of Disk.
+struct Storage {
+    virtual std::string path() const = 0;
+
+protected:
+    ~Storage() = default;
+};
+
+struct Drive {
+    virtual ~Drive() = default;
+    int sectors = 0;
+};
+
+struct Disk final : Drive, Storage {
+    explicit Disk(std::string path) : m_path(std::move(path)) { g_log.push_back("Disk()"); }
+    ~Disk() override { g_log.push_back("~Disk()"); }
+    std::string path() const override { return m_path; }
+
+private:
+    std::string m_path;
 };
 
 void tickTime(Time& time) { time.elapsed += time.delta; }
@@ -53,8 +74,7 @@ void testQueryExclude() {
     App app;
     Entity moving {};
     Entity frozen {};
-    app.addSystem(Stage::Startup, [&](World& world) {
-           auto& scene = world.scene();
+    app.addSystem(Stage::Startup, [&](Scene& scene) {
            moving = scene.addEntity();
            scene.addComponent<Position>(moving);
            scene.addComponent<Velocity>(moving, 1.0f);
@@ -118,9 +138,41 @@ void testDestructionOrder() {
     CHECK_EQ(g_log, expected);
 }
 
+void testInsertResourceAs() {
+    World world;
+    Disk& disk = world.insertResourceAs<Storage, Disk>("c:/");
+
+    Storage* storage = world.tryResource<Storage>();
+    REQUIRE(storage != nullptr);
+    CHECK(static_cast<void*>(storage) != static_cast<void*>(&disk));
+    CHECK(storage == &disk);
+    CHECK_EQ(storage->path(), "c:/");
+    CHECK_EQ(&world.resource<Storage>(), storage);
+
+    CHECK(!world.hasResource<Disk>());
+    CHECK_EQ(world.tryResource<Disk>(), nullptr);
+
+    CHECK_THROWS((world.insertResourceAs<Storage, Disk>("d:/")));
+    CHECK_EQ(world.resource<Storage>().path(), "c:/");
+}
+
+void testInsertResourceAsDestructionOrder() {
+    g_log.clear();
+    {
+        App app;
+        auto& device = app.insertResource<Device>("gpu");
+        app.insertResourceAs<Storage, Disk>("c:/");
+        app.insertResource<Renderer>(device);
+    }
+    const std::vector<std::string> expected {
+        "Device()", "Disk()", "Renderer()", "~Renderer()", "~Disk()", "~Device()"
+    };
+    CHECK_EQ(g_log, expected);
+}
+
 void testSystemsAndStages() {
     App app;
-    app.insertResource<Time>();
+    app.insertResource(Time { .delta = 0.016f });
     app.insertResource<Counter>();
 
     std::vector<std::string> order;
@@ -132,11 +184,11 @@ void testSystemsAndStages() {
            order.push_back("Update");
            if (++c.value == 3) control.requestExit();
        })
-       .addSystem(Stage::Startup, [&order](World& world) {
+       .addSystem(Stage::Startup, [&order](Scene& scene) {
            order.push_back("Startup");
-           auto e = world.scene().addEntity();
-           world.scene().addComponent<Position>(e);
-           world.scene().addComponent<Velocity>(e, 10.0f);
+           auto e = scene.addEntity();
+           scene.addComponent<Position>(e);
+           scene.addComponent<Velocity>(e, 10.0f);
        })
        .addSystem(Stage::Shutdown, [&order](const Counter* c, Device* optional) {
            CHECK(c && c->value == 3);
@@ -165,7 +217,7 @@ void testSystemsAndStages() {
 void testStartupCanInsertResources() {
     App app;
     int seen = 0;
-    app.addSystem(Stage::Startup, [](World& world) { world.insertResource<Counter>(42); })
+    app.addSystem(Stage::Startup, [&app] { app.insertResource<Counter>(42); })
        .addSystem(Stage::Update, [&seen](Counter& c, AppControl& control) { seen = c.value; control.requestExit(); });
     app.run();
     CHECK_EQ(seen, 42);
@@ -309,6 +361,62 @@ void testFixedUpdateCanRunZeroTimes() {
     CHECK_EQ(fixed.alpha, 0.5f);
 }
 
+void testForEachStep() {
+    FixedTime fixed { .step = 0.25f, .maxDelta = 1.0f, .alpha = 0.75f };
+    std::vector<uint64_t> ticks;
+    std::vector<float> elapsed;
+    auto body = [&] {
+        ticks.push_back(fixed.tick);
+        elapsed.push_back(fixed.elapsed);
+        CHECK_EQ(fixed.alpha, 0.75f);
+    };
+
+    fixed.accumulate(0.625f);
+    fixed.forEachStep(body);
+    CHECK((ticks == std::vector<uint64_t> { 0, 1 }));
+    CHECK((elapsed == std::vector { 0.0f, 0.25f }));
+    CHECK_EQ(fixed.tick, 2);
+    CHECK_EQ(fixed.elapsed, 0.5f);
+    CHECK_EQ(fixed.accumulator, 0.125f);
+    CHECK_EQ(fixed.alpha, 0.5f);
+
+    fixed.accumulate(0.0625f);
+    fixed.forEachStep([] { CHECK(false && "less than a step has elapsed"); });
+    CHECK_EQ(fixed.tick, 2);
+    CHECK_EQ(fixed.alpha, 0.75f);
+
+    fixed.step = 0.0f;
+    CHECK_THROWS(fixed.forEachStep([] {}));
+}
+
+void testAdvanceTime() {
+    Time time { .maxDelta = 0.25f, .realElapsed = 10.0 };
+    FixedTime fixed;
+
+    advanceTime(time, fixed, 10.125);
+    CHECK_EQ(time.realDelta, 0.125f);
+    CHECK_EQ(time.realElapsed, 10.125);
+    CHECK_EQ(time.delta, 0.125f);
+    CHECK_EQ(time.elapsed, 0.125f);
+    CHECK_EQ(fixed.accumulator, 0.125f);
+
+    // The clamp applies to the real delta, before the speed.
+    time.speed = 0.5f;
+    advanceTime(time, fixed, 12.125);
+    CHECK_EQ(time.realDelta, 2.0f);
+    CHECK_EQ(time.delta, 0.125f);
+    CHECK_EQ(time.elapsed, 0.25f);
+    CHECK_EQ(fixed.accumulator, 0.25f);
+
+    time.paused = true;
+    advanceTime(time, fixed, 12.25);
+    CHECK_EQ(time.realDelta, 0.125f);
+    CHECK_EQ(time.realElapsed, 12.25);
+    CHECK_EQ(time.delta, 0.0f);
+    CHECK_EQ(time.elapsed, 0.25f);
+    CHECK_EQ(fixed.accumulator, 0.25f);
+}
+
 std::vector<int> g_localCounts;
 
 void countFrames(Local<int> count, AppControl& control) {
@@ -362,11 +470,148 @@ void testLocalMoveOnly() {
     CHECK_EQ(seen, 2);
 }
 
+void testBindInjectsResources() {
+    App app;
+    app.insertResource<Counter>(1);
+    app.insertResourceAs<Storage, Disk>("c:/");
+
+    std::string path;
+    auto system = app.bind([&](Counter& counter, const Storage& storage, const Counter* optional, Scene& scene) {
+        counter.value++;
+        path = storage.path();
+        CHECK_EQ(optional, &counter);
+        CHECK_EQ(&scene, &app.world().scene());
+    });
+    CHECK_EQ(app.resource<Counter>().value, 1);
+
+    system();
+    system();
+    CHECK_EQ(app.resource<Counter>().value, 3);
+    CHECK_EQ(path, "c:/");
+}
+
+void testBindReportsMissingResource() {
+    App app;
+    app.insertResource<Counter>();
+
+    std::string message;
+    try {
+        app.bind([](Counter&, const Storage&) {}, "needsStorage");
+    } catch (const std::runtime_error& e) {
+        message = e.what();
+    }
+    CHECK_NE(message.find("needsStorage"), std::string::npos);
+    CHECK_NE(message.find("Storage'"), std::string::npos);
+    CHECK_EQ(message.find("Counter"), std::string::npos);
+}
+
+void testBindOptionalResource() {
+    App app;
+    const Counter* seen = nullptr;
+    auto readCounter = [&seen](const Counter* counter) { seen = counter; };
+
+    auto before = app.bind(readCounter);
+    auto& counter = app.insertResource<Counter>();
+    auto after = app.bind(readCounter);
+
+    after();
+    CHECK_EQ(seen, &counter);
+    before();
+    CHECK_EQ(seen, nullptr);
+}
+
+void testBindQuerySeesLaterEntities() {
+    App app;
+    auto system = app.bind(moveUnfrozen);
+
+    auto& scene = app.world().scene();
+    const Entity moving = scene.addEntity();
+    scene.addComponent<Position>(moving);
+    scene.addComponent<Velocity>(moving, 1.0f);
+    const Entity frozen = scene.addEntity();
+    scene.addComponent<Position>(frozen);
+    scene.addComponent<Velocity>(frozen, 1.0f);
+    scene.addComponent<Frozen>(frozen);
+
+    system();
+    system();
+    CHECK_EQ(scene.get<Position>(moving).x, 2.0f);
+    CHECK_EQ(scene.get<Position>(frozen).x, 0.0f);
+}
+
+void testBindLocalIsPerBind() {
+    g_localCounts.clear();
+    App app;
+    auto a = app.bind(countFrames);
+    auto b = app.bind(countFrames);
+    a();
+    a();
+    b();
+    // The state moves along with the system.
+    auto moved = std::move(a);
+    moved();
+    CHECK((g_localCounts == std::vector { 1, 2, 1, 3 }));
+}
+
+void testBindMultipleLocalsOfSameType() {
+    App app;
+    int lastA = 0;
+    int lastB = 0;
+    auto system = app.bind([&](Local<int> a, const Local<int>& b) {
+        lastA = *a += 1;
+        lastB = *b += 10;
+    });
+    system();
+    system();
+    CHECK_EQ(lastA, 2);
+    CHECK_EQ(lastB, 20);
+}
+
+void testBindMoveOnly() {
+    App app;
+    app.insertResource<Counter>();
+    auto system = app.bind([step = std::make_unique<int>(5)](Counter& counter, Local<std::unique_ptr<int>> runs) {
+        if (!*runs) *runs = std::make_unique<int>(0);
+        counter.value = ++**runs * *step;
+    });
+    system();
+    system();
+    CHECK_EQ(app.resource<Counter>().value, 10);
+}
+
+void testSystemList() {
+    App app;
+    std::vector<std::string> order;
+
+    struct Lists {
+        SystemList empty;
+        SystemList filled;
+    };
+    Lists lists {
+        .filled = {
+            app.bind([&order] { order.push_back("first"); }),
+            app.bind([&order] { order.push_back("second"); }),
+            app.bind([&order] { order.push_back("third"); }),
+        },
+    };
+    CHECK(order.empty());
+
+    lists.empty();
+    CHECK(order.empty());
+
+    lists.filled();
+    lists.filled();
+    const std::vector<std::string> expected { "first", "second", "third", "first", "second", "third" };
+    CHECK_EQ(order, expected);
+}
+
 }
 
 void runAppTests() {
     ailo::test::run("app/testWorldResources", testWorldResources);
     ailo::test::run("app/testDestructionOrder", testDestructionOrder);
+    ailo::test::run("app/testInsertResourceAs", testInsertResourceAs);
+    ailo::test::run("app/testInsertResourceAsDestructionOrder", testInsertResourceAsDestructionOrder);
     ailo::test::run("app/testSystemsAndStages", testSystemsAndStages);
     ailo::test::run("app/testStartupCanInsertResources", testStartupCanInsertResources);
     ailo::test::run("app/testMissingResourceIsReported", testMissingResourceIsReported);
@@ -376,9 +621,19 @@ void runAppTests() {
     ailo::test::run("app/testShutdownRunsInReverseOrder", testShutdownRunsInReverseOrder);
     ailo::test::run("app/testFixedUpdate", testFixedUpdate);
     ailo::test::run("app/testFixedUpdateCanRunZeroTimes", testFixedUpdateCanRunZeroTimes);
+    ailo::test::run("app/testForEachStep", testForEachStep);
+    ailo::test::run("app/testAdvanceTime", testAdvanceTime);
     ailo::test::run("app/testQueryExclude", testQueryExclude);
     ailo::test::run("app/testLocalPersistsAcrossRuns", testLocalPersistsAcrossRuns);
     ailo::test::run("app/testLocalIsPerSystemInstance", testLocalIsPerSystemInstance);
     ailo::test::run("app/testMultipleLocalsOfSameType", testMultipleLocalsOfSameType);
     ailo::test::run("app/testLocalMoveOnly", testLocalMoveOnly);
+    ailo::test::run("app/testBindInjectsResources", testBindInjectsResources);
+    ailo::test::run("app/testBindReportsMissingResource", testBindReportsMissingResource);
+    ailo::test::run("app/testBindOptionalResource", testBindOptionalResource);
+    ailo::test::run("app/testBindQuerySeesLaterEntities", testBindQuerySeesLaterEntities);
+    ailo::test::run("app/testBindLocalIsPerBind", testBindLocalIsPerBind);
+    ailo::test::run("app/testBindMultipleLocalsOfSameType", testBindMultipleLocalsOfSameType);
+    ailo::test::run("app/testBindMoveOnly", testBindMoveOnly);
+    ailo::test::run("app/testSystemList", testSystemList);
 }

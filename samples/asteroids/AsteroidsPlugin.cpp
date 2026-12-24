@@ -865,10 +865,10 @@ void AsteroidsGame::drawHud(Scene& scene, const AsteroidsInput& input, float asp
     }
 }
 
-void setup(AsteroidsGame& game, World& world, AssetServer& server, RenderAPI& api,
+void setup(AsteroidsGame& game, Scene& scene, AssetServer& server, RenderAPI& api,
            AssetStorage<MaterialInstance>& materialInstances) {
     game.load(server);
-    game.setupScene(world.scene(), server, api, materialInstances);
+    game.setupScene(scene, server, api, materialInstances);
 }
 
 void setCaptured(AsteroidsInput& input, Platform& platform, Window& window, bool captured) {
@@ -880,7 +880,7 @@ void setCaptured(AsteroidsInput& input, Platform& platform, Window& window, bool
 // Esc pauses (releasing the cursor), and quits when already paused. A click captures the cursor and plays; once the
 // game is over, a click or Enter restarts it.
 void handleInput(AsteroidsGame& game, AsteroidsInput& input, const InputSystem& keys, Platform& platform,
-                 Window& window, AppControl& control, World& world) {
+                 Window& window, AppControl& control, Scene& scene) {
     const bool clicked = keys.mouseButtonPressedThisFrame(MouseButton::Left);
 
     if (keys.pressedThisFrame(KeyCode::Escape)) {
@@ -897,23 +897,23 @@ void handleInput(AsteroidsGame& game, AsteroidsInput& input, const InputSystem& 
         setCaptured(input, platform, window, true);
         input.fireBlocked = true;
         game.started = true;
-        if (game.gameOver) game.restart(world.scene());
+        if (game.gameOver) game.restart(scene);
     } else if (restart && input.captured && game.gameOver) {
         input.fireBlocked = true;
-        game.restart(world.scene());
+        game.restart(scene);
     }
 }
 
-void update(AsteroidsGame& game, AsteroidsInput& input, const InputSystem& keys, const Time& time, World& world) {
+void update(AsteroidsGame& game, AsteroidsInput& input, const InputSystem& keys, const Time& time, Scene& scene) {
     const float dt = std::min(time.delta, 0.05f);
-    game.update(world.scene(), keys, input, dt);
+    game.update(scene, keys, input, dt);
     if (input.captured) {
-        game.updateCamera(world.scene(), dt);
+        game.updateCamera(scene, dt);
     }
 }
 
-void drawHud(AsteroidsGame& game, const AsteroidsInput& input, const Window& window, World& world) {
-    game.drawHud(world.scene(), input, window.aspect());
+void drawHud(AsteroidsGame& game, const AsteroidsInput& input, const Window& window, Scene& scene) {
+    game.drawHud(scene, input, window.aspect());
 }
 
 }

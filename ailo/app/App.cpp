@@ -60,18 +60,7 @@ void App::update() {
 void App::runFixedStages() {
     AILO_TRACING(AILO_TRACING_CATEGORY_APP);
 
-    auto& fixed = m_world.resource<FixedTime>();
-    if (fixed.step <= 0.0f) {
-        throw std::logic_error("FixedTime::step must be positive");
-    }
-
-    while (fixed.accumulator >= fixed.step) {
-        runStage(Stage::FixedUpdate);
-        fixed.accumulator -= fixed.step;
-        fixed.elapsed += fixed.step;
-        fixed.tick++;
-    }
-    fixed.alpha = fixed.accumulator / fixed.step;
+    m_world.resource<FixedTime>().forEachStep([this] { runStage(Stage::FixedUpdate); });
 }
 
 void App::runStage(Stage stage) {

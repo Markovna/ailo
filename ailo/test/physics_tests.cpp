@@ -483,8 +483,7 @@ void testPluginSimulatesEntities() {
 
     entt::entity box = entt::null;
     int frames = 0;
-    app.addSystem(Stage::Startup, [&](World& world) {
-           Scene& scene = world.scene();
+    app.addSystem(Stage::Startup, [&](Scene& scene) {
            const entt::entity floor = scene.addEntity();
            scene.addComponent<TransformComponent>(floor, Transform { .position = { 0.0f, -0.5f, 0.0f } });
            scene.addComponent<RigidBody>(floor, RigidBody { .motionType = MotionType::Static });
@@ -496,8 +495,8 @@ void testPluginSimulatesEntities() {
            scene.addComponent<Collider>(box);
        })
        .addSystem(Stage::First, [](FixedTime& fixed) { fixed.accumulate(kStep * 1.5f); })
-       .addSystem(Stage::Last, [&](World& world, PhysicsWorld& physics, AppControl& control) {
-           const auto* body = world.scene().tryGet<PhysicsBody>(box);
+       .addSystem(Stage::Last, [&](Scene& scene, PhysicsWorld& physics, AppControl& control) {
+           const auto* body = scene.tryGet<PhysicsBody>(box);
            const bool asleep = body && !physics.bodiesNoLock().IsActive(body->id);
            if (asleep || ++frames == 1000) control.requestExit();
        });

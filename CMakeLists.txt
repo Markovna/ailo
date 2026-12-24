@@ -239,5 +239,3 @@ endif()
 
 add_subdirectory(samples/sandbox)
 add_subdirectory(samples/asteroids)
-add_subdirectory(samples/animations)
-add_subdirectory(samples/sponza)

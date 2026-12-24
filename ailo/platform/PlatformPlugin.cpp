@@ -3,8 +3,6 @@
 #include "app/App.h"
 #include "input/InputSystem.h"
 
-#include <algorithm>
-
 namespace ailo {
 
 Window::Window(Platform& platform, const WindowDesc& desc)
@@ -73,13 +71,7 @@ void pumpEvents(Platform& platform, Window& window, InputSystem& input, Time& ti
         platform.waitEvents(input);
     }
 
-    const double now = platform.time();
-    time.realDelta = static_cast<float>(now - time.realElapsed);
-    time.realElapsed = now;
-
-    time.delta = time.paused ? 0.0f : std::min(time.realDelta, time.maxDelta) * time.speed;
-    time.elapsed += time.delta;
-    fixed.accumulate(time.delta);
+    advanceTime(time, fixed, platform.time());
 
     if (window.shouldClose()) {
         control.requestExit();
@@ -96,6 +88,7 @@ void PlatformPlugin::build(App& app) {
     auto& platform = app.insertResource<Platform>();
     app.insertResource<Window>(platform, window);
     app.insertResource<InputSystem>();
+    app.insertResource<InputCapture>();
     app.insertResource<Time>(Time { .realElapsed = platform.time() });
 
     app.addSystem(Stage::First, pumpEvents, "PlatformPlugin::pumpEvents");

@@ -5,7 +5,7 @@ namespace ailo {
 class App;
 
 // Requires: PlatformPlugin, RenderPlugin.
-// Resources: ImGuiRenderer (owns the ImGui context and its GPU objects), InputCapture.
+// Resources: ImGuiRenderer (owns the ImGui context and its GPU objects).
 // Input:     forwards mouse buttons, position, wheel and key modifiers from InputSystem to ImGui. The first finger
 //            down acts as the left mouse button.
 // PreUpdate: starts the ImGui frame (after PlatformPlugin has processed input), updates InputCapture.

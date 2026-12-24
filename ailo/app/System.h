@@ -1,11 +1,13 @@
 #pragma once
 
+#include <concepts>
 #include <functional>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vector>
 #include <entt/entt.hpp>
 
 #include "World.h"
@@ -98,7 +100,9 @@ private:
     T* m_value;
 };
 
-// A specialization may declare `using State = ...;` and take `fetch(World&, State&)`: the state is stored per system.
+// Stage systems call fetch on every run. A specialization may declare `using State = ...;` and take
+// `fetch(World&, State&)`: the state is stored per system.
+// Bound systems call bind once, store the resulting Bound and call get on it on every run.
 template<typename T>
 struct SystemParam {
     static_assert(always_false<T>,
@@ -111,6 +115,10 @@ struct SystemParam<T&> {
     static T& fetch(World& world) { return world.resource<std::remove_const_t<T>>(); }
     static bool available(const World& world) { return world.hasResource<std::remove_const_t<T>>(); }
     static std::string_view typeName() { return entt::type_name<std::remove_const_t<T>>::value(); }
+
+    using Bound = T*;
+    static Bound bind(World& world) { return &world.resource<std::remove_const_t<T>>(); }
+    static T& get(Bound resource) { return *resource; }
 };
 
 template<typename T>
@@ -118,6 +126,10 @@ struct SystemParam<T*> {
     static T* fetch(World& world) { return world.tryResource<std::remove_const_t<T>>(); }
     static bool available(const World&) { return true; }
     static std::string_view typeName() { return entt::type_name<std::remove_const_t<T>>::value(); }
+
+    using Bound = T*;
+    static Bound bind(World& world) { return world.tryResource<std::remove_const_t<T>>(); }
+    static T* get(Bound resource) { return resource; }
 };
 
 template<>
@@ -132,6 +144,10 @@ struct SystemParam<Scene&> {
     static Scene& fetch(World& world) { return world.scene(); }
     static bool available(const World&) { return true; }
     static std::string_view typeName() { return "Scene"; }
+
+    using Bound = Scene*;
+    static Bound bind(World& world) { return &world.scene(); }
+    static Scene& get(Bound scene) { return *scene; }
 };
 
 template<typename... Cs>
@@ -139,6 +155,10 @@ struct SystemParam<Query<Cs...>> {
     static Query<Cs...> fetch(World& world) { return Query<Cs...> { world.scene().registry() }; }
     static bool available(const World&) { return true; }
     static std::string_view typeName() { return entt::type_name<Query<Cs...>>::value(); }
+
+    using Bound = Scene*;
+    static Bound bind(World& world) { return &world.scene(); }
+    static Query<Cs...> get(Bound scene) { return Query<Cs...> { scene->registry() }; }
 };
 
 template<typename... Cs>
@@ -156,6 +176,10 @@ struct SystemParam<Local<T>> {
     static Local<T> fetch(World&, T& state) { return Local<T> { state }; }
     static bool available(const World&) { return true; }
     static std::string_view typeName() { return entt::type_name<Local<T>>::value(); }
+
+    using Bound = T;
+    static Bound bind(World&) { return T {}; }
+    static Local<T> get(Bound& state) { return Local<T> { state }; }
 };
 
 template<typename T>
@@ -211,6 +235,15 @@ struct function_traits<R(C::*)(Args...) const noexcept> : function_traits<R(*)(A
 
 [[noreturn]] void throwMissingSystemParam(std::string_view systemName, std::string_view typeName);
 
+namespace detail {
+
+template<typename... Args>
+void requireParams(const World& world, std::string_view systemName) {
+    ((SystemParam<Args>::available(world) ? void() : throwMissingSystemParam(systemName, SystemParam<Args>::typeName())), ...);
+}
+
+}
+
 // A type-erased system: a callable whose parameters are resolved from the World on every run.
 struct System {
     std::string name;
@@ -234,9 +267,7 @@ System makeSystem(F&& f, type_list<Args...>, std::string name) {
             f(fetchParam<Args>(world, std::get<I>(states))...);
         }(std::index_sequence_for<Args...> {});
     };
-    system.validator = [](const World& world, std::string_view name) {
-        ((SystemParam<Args>::available(world) ? void() : throwMissingSystemParam(name, SystemParam<Args>::typeName())), ...);
-    };
+    system.validator = &requireParams<Args...>;
     return system;
 }
 
@@ -250,6 +281,66 @@ System makeSystem(F&& f, std::string name = {}) {
         name = entt::type_name<Fn>::value();
     }
     return detail::makeSystem(Fn(std::forward<F>(f)), Args {}, std::move(name));
+}
+
+// A system whose parameters were resolved when it was created, by App::bind.
+class BoundSystem {
+public:
+    explicit BoundSystem(move_only_function<void()> f) : m_run(std::move(f)) {}
+
+    void operator()() { m_run(); }
+
+private:
+    move_only_function<void()> m_run;
+};
+
+// Runs its systems in order.
+class SystemList {
+public:
+    // Variadic because a std::initializer_list can't hold move-only systems.
+    template<std::same_as<BoundSystem>... S>
+    SystemList(S... systems) {
+        m_systems.reserve(sizeof...(S));
+        (m_systems.push_back(std::move(systems)), ...);
+    }
+
+    void operator()() {
+        for (auto& system : m_systems) {
+            system();
+        }
+    }
+
+private:
+    std::vector<BoundSystem> m_systems;
+};
+
+namespace detail {
+
+template<typename F, typename... Args>
+BoundSystem bindSystem(World& world, F&& f, type_list<Args...>, std::string_view name) {
+    static_assert((!std::is_same_v<std::remove_cvref_t<Args>, World> && ...),
+        "Bound systems can't take World&: take the specific resources, Scene& or a Query<...>");
+    requireParams<Args...>(world, name);
+
+    // The World allocates every resource separately and never removes one, so the pointers stay valid.
+    std::tuple<typename SystemParam<Args>::Bound...> params { SystemParam<Args>::bind(world)... };
+    return BoundSystem([f = std::forward<F>(f), params = std::move(params)]() mutable {
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            f(SystemParam<Args>::get(std::get<I>(params))...);
+        }(std::index_sequence_for<Args...> {});
+    });
+}
+
+}
+
+template<typename F>
+BoundSystem bindSystem(World& world, F&& f, std::string_view name = {}) {
+    using Fn = std::decay_t<F>;
+    using Args = typename detail::function_traits<Fn>::args_list;
+    if (name.empty()) {
+        name = entt::type_name<Fn>::value();
+    }
+    return detail::bindSystem(world, Fn(std::forward<F>(f)), Args {}, name);
 }
 
 }
