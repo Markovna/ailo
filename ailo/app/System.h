@@ -6,7 +6,6 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
-#include <vector>
 #include <entt/entt.hpp>
 
 #include "World.h"
@@ -215,7 +214,7 @@ void requireParams(const World& world, std::string_view systemName) {
 
 }
 
-// A system whose parameters were resolved when it was created, by App::bind.
+// A system whose parameters were resolved when it was created, by Simulation::addSystem or App::bind.
 class BoundSystem {
 public:
     explicit BoundSystem(move_only_function<void()> f) : m_run(std::move(f)) {}
@@ -224,26 +223,6 @@ public:
 
 private:
     move_only_function<void()> m_run;
-};
-
-// Runs its systems in order.
-class SystemList {
-public:
-    // Variadic because a std::initializer_list can't hold move-only systems.
-    template<std::same_as<BoundSystem>... S>
-    SystemList(S... systems) {
-        m_systems.reserve(sizeof...(S));
-        (m_systems.push_back(std::move(systems)), ...);
-    }
-
-    void operator()() {
-        for (auto& system : m_systems) {
-            system();
-        }
-    }
-
-private:
-    std::vector<BoundSystem> m_systems;
 };
 
 namespace detail {

@@ -167,11 +167,11 @@ add_library(ailo STATIC
     app/Application.h
     app/DefaultApplication.cpp
     app/DefaultApplication.h
-    app/Game.h
     app/Main.cpp
     app/Main.h
+    app/Simulation.cpp
+    app/Simulation.h
     app/System.h
-    app/SystemGame.h
     app/Time.h
     app/World.h
     assets/AssetPlugin.cpp

@@ -8,7 +8,6 @@
 #include <imgui.h>
 
 #include "app/App.h"
-#include "app/SystemGame.h"
 #include "assets/AssetServer.h"
 #include "ecs/AnimatorComponent.h"
 #include "ecs/Camera.h"
@@ -244,10 +243,9 @@ void drawConsole(Scene& scene, AssetServer& server, AssetStorage<MaterialInstanc
 }
 
 void SandboxPlugin::build(App& app) {
-    app.insertResourceAs<Game, SystemGame>(SystemGame::Systems {
-        .start = { app.bind(setupScene, "Sandbox::setupScene") },
-        .update = { app.bind(drawConsole, "Sandbox::drawConsole") },
-    });
+    app.resource<Simulation>()
+        .addSystem(Stage::Startup, setupScene, "Sandbox::setupScene")
+        .addSystem(Stage::Update, drawConsole, "Sandbox::drawConsole");
 }
 
 }

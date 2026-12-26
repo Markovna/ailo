@@ -1,6 +1,6 @@
 #include "app/App.h"
 #include "app/DefaultApplication.h"
-#include "app/Game.h"
+#include "app/Simulation.h"
 #include "ecs/AnimationSystem.h"
 #include "ecs/CameraController.h"
 #include "physics/PhysicsSimulation.h"
@@ -104,32 +104,19 @@ struct FakeRenderer final : SceneRenderer {
     Log& log;
 };
 
-struct FakeGame final : Game {
-    explicit FakeGame(Log& log) : log(log) {}
-
-    void start() override { log.push_back("game.start"); }
-    void update(float dt) override {
-        log.push_back("game.update");
-        updateDt = dt;
-    }
-    void fixedUpdate(float dt) override {
-        log.push_back("game.fixedUpdate");
-        fixedDt = dt;
-    }
-    void lateUpdate(float dt) override {
-        log.push_back("game.lateUpdate");
-        lateDt = dt;
-    }
-    void stop() override { log.push_back("game.stop"); }
-
-    Log& log;
-    float updateDt = -1.0f;
-    float fixedDt = -1.0f;
-    float lateDt = -1.0f;
-};
+void recordStages(Simulation& simulation, Log& log) {
+    simulation
+        .addSystem(Stage::Startup, [&log] { log.push_back("Startup"); })
+        .addSystem(Stage::Update, [&log] { log.push_back("Update"); })
+        .addSystem(Stage::FixedUpdate, [&log] { log.push_back("FixedUpdate"); })
+        .addSystem(Stage::LateUpdate, [&log] { log.push_back("LateUpdate"); })
+        .addSystem(Stage::Shutdown, [&log] { log.push_back("Shutdown"); });
+}
 
 // Every dependency of a DefaultApplication. The deltas used with it are exact in binary, so results compare with ==.
 struct Fixture {
+    Fixture() { recordStages(simulation, log); }
+
     Log log;
     FakeEventLoop events { log };
     FakePhysics physics { log };
@@ -137,12 +124,13 @@ struct Fixture {
     FakeCamera camera { log };
     FakeUi ui { log };
     FakeRenderer renderer { log };
-    FakeGame game { log };
+    World world;
+    Simulation simulation { world };
     Time time { .maxDelta = 1.0f };
     FixedTime fixed { .step = 0.25f, .maxDelta = 1.0f };
 
     DefaultApplication application() {
-        return DefaultApplication(events, renderer, game, time, fixed, &physics, &animation, &camera, &ui);
+        return DefaultApplication(events, renderer, simulation, time, fixed, &physics, &animation, &camera, &ui);
     }
 
     // Returns the calls of a tick that starts dt seconds after the previous one.
@@ -155,11 +143,11 @@ struct Fixture {
 };
 
 Log fullFrame(int fixedSteps) {
-    Log calls { "events.pump", "events.processInput", "ui.beginFrame", "camera.update", "game.update" };
+    Log calls { "events.pump", "events.processInput", "ui.beginFrame", "camera.update", "Update" };
     for (int i = 0; i < fixedSteps; i++) {
-        calls.insert(calls.end(), { "physics.step", "game.fixedUpdate" });
+        calls.insert(calls.end(), { "physics.step", "FixedUpdate" });
     }
-    calls.insert(calls.end(), { "animation.update", "physics.interpolate", "game.lateUpdate",
+    calls.insert(calls.end(), { "animation.update", "physics.interpolate", "LateUpdate",
                                 "renderer.render", "ui.endFrame" });
     return calls;
 }
@@ -185,16 +173,16 @@ void testStartAndStop() {
     Fixture f;
     auto application = f.application();
     application.start();
-    CHECK_EQ(f.log, Log { "game.start" });
+    CHECK_EQ(f.log, Log { "Startup" });
     f.log.clear();
     application.stop();
-    CHECK_EQ(f.log, Log { "game.stop" });
+    CHECK_EQ(f.log, Log { "Shutdown" });
 }
 
 void testOptionalInterfaces() {
     auto frame = [](bool physics, bool animation, bool camera, bool ui) {
         Fixture f;
-        DefaultApplication application(f.events, f.renderer, f.game, f.time, f.fixed,
+        DefaultApplication application(f.events, f.renderer, f.simulation, f.time, f.fixed,
                                        physics ? &f.physics : nullptr, animation ? &f.animation : nullptr,
                                        camera ? &f.camera : nullptr, ui ? &f.ui : nullptr);
         return f.tick(application, 0.25);
@@ -245,31 +233,31 @@ void testClosingWhileWaiting() {
 void testDeltas() {
     Fixture f;
     auto application = f.application();
+    // Systems read Time themselves, so it has to be up to date when their stage runs.
+    float deltaInUpdate = -1.0f;
+    f.simulation.addSystem(Stage::Update, [&] { deltaInUpdate = f.time.delta; });
+
     f.time.speed = 0.5f;
     f.tick(application, 0.75);
     CHECK_EQ(f.ui.frameDt, 0.75f);
     CHECK_EQ(f.camera.updateDt, 0.375f);
-    CHECK_EQ(f.game.updateDt, 0.375f);
+    CHECK_EQ(deltaInUpdate, 0.375f);
     CHECK_EQ(f.physics.stepDt, 0.25f);
-    CHECK_EQ(f.game.fixedDt, 0.25f);
     CHECK_EQ(f.animation.updateDt, 0.375f);
     CHECK_EQ(f.physics.alpha, 0.5f);
-    CHECK_EQ(f.game.lateDt, 0.375f);
 
     f.time.paused = true;
     CHECK_EQ(f.tick(application, 0.5), fullFrame(0));
     CHECK_EQ(f.ui.frameDt, 0.5f);
     CHECK_EQ(f.camera.updateDt, 0.0f);
-    CHECK_EQ(f.game.updateDt, 0.0f);
+    CHECK_EQ(deltaInUpdate, 0.0f);
     CHECK_EQ(f.animation.updateDt, 0.0f);
     CHECK_EQ(f.physics.alpha, 0.5f);
-    CHECK_EQ(f.game.lateDt, 0.0f);
 }
 
 struct Missing {
     bool events = false;
     bool renderer = false;
-    bool game = false;
     bool time = false;
 };
 
@@ -279,7 +267,6 @@ std::string pluginError(Missing missing) {
     App app;
     if (!missing.events) app.insertResourceAs<EventLoop, FakeEventLoop>(log);
     if (!missing.renderer) app.insertResourceAs<SceneRenderer, FakeRenderer>(log);
-    if (!missing.game) app.insertResourceAs<Game, FakeGame>(log);
     if (!missing.time) app.insertResource<Time>();
     try {
         app.addPlugin(DefaultApplicationPlugin {});
@@ -294,7 +281,6 @@ void testPluginRequirements() {
     CHECK_EQ(pluginError({}), "");
     CHECK(pluginError({ .events = true }).contains("EventLoop"));
     CHECK(pluginError({ .renderer = true }).contains("SceneRenderer"));
-    CHECK(pluginError({ .game = true }).contains("Game"));
     CHECK(pluginError({ .time = true }).contains("Time"));
 }
 
@@ -308,9 +294,10 @@ void testPluginWiresOptionalInterfaces() {
     app.insertResourceAs<AnimationSystem, FakeAnimation>(log);
     app.insertResourceAs<CameraController, FakeCamera>(log);
     app.insertResourceAs<UiLayer, FakeUi>(log);
-    app.insertResourceAs<Game, FakeGame>(log);
     app.resource<FixedTime>().step = 0.125f;
     app.addPlugin(DefaultApplicationPlugin {});
+    // Unlike the interfaces, systems can be added after the plugin.
+    recordStages(app.resource<Simulation>(), log);
 
     events.time = 0.125;
     CHECK(app.resource<Application>().tick());

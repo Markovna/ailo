@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "Simulation.h"
 #include "System.h"
 #include "Time.h"
 #include "World.h"
@@ -28,7 +29,7 @@ struct Tick {
 class App;
 
 // A plugin is any type with `void build(App&)`. It inserts resources, among them implementations of the interfaces that
-// an Application calls (e.g. SceneRenderer), and wires them together.
+// an Application calls (e.g. SceneRenderer), wires them together, and adds systems to the Simulation.
 // Whatever build looks up must already be inserted: a missing required resource throws, a missing optional one stays null.
 // Plugins are plain structs (usually aggregates carrying their settings, e.g. `RenderPlugin { .shadowMapSize = 2048 }`).
 // The App keeps the plugin alive for its whole lifetime, so what it inserts may capture `this`.
@@ -40,7 +41,7 @@ concept Plugin = requires(P& plugin, App& app) {
 class App {
 public:
     App();
-    ~App() = default;
+    ~App();
 
     App(const App&) = delete;
     App& operator=(const App&) = delete;
@@ -85,6 +86,7 @@ public:
 
     // Resolves the parameters of f now, so the resources it needs must already be inserted. Throws if one is missing,
     // naming the system and the resource. A T* parameter stays null if T is inserted later.
+    // For flows that call a system at a point that isn't a Stage. Other systems are added to the Simulation.
     template<typename F>
     BoundSystem bind(F&& f, std::string_view name = {}) {
         return bindSystem(m_world, std::forward<F>(f), name);

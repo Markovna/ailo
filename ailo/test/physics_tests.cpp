@@ -20,7 +20,6 @@
 
 #include "app/App.h"
 #include "app/DefaultApplication.h"
-#include "app/SystemGame.h"
 #include "ecs/Hierarchy.h"
 #include "platform/EventLoop.h"
 #include "render/SceneRenderer.h"
@@ -203,17 +202,16 @@ void testPluginStepsOncePerFixedTick() {
     int frame = 0;
     glm::vec3 velocity {};
 
-    app.insertResourceAs<Game, SystemGame>(SystemGame::Systems {
-        .start = { app.bind([&](PhysicsWorld& world, FixedTime& fixed) {
+    app.resource<Simulation>()
+        .addSystem(Stage::Startup, [&](PhysicsWorld& world, FixedTime& fixed) {
             fixed.step = kStep;
             sphere = addSphere(world.bodiesNoLock(), { 0.0f, 100.0f, 0.0f }, 0.5f, false);
-        }) },
-        .fixedUpdate = { app.bind([&] { fixedTicks++; }) },
-        .lateUpdate = { app.bind([&](PhysicsWorld& world, AppControl& control) {
+        })
+        .addSystem(Stage::FixedUpdate, [&] { fixedTicks++; })
+        .addSystem(Stage::LateUpdate, [&](PhysicsWorld& world, AppControl& control) {
             velocity = physics::toGlm(world.bodiesNoLock().GetLinearVelocity(sphere));
             if (++frame == 2) control.requestExit();
-        }) },
-    });
+        });
     app.addPlugin(DefaultApplicationPlugin {});
     app.run();
 
@@ -521,8 +519,8 @@ void testPluginSimulatesEntities() {
 
     entt::entity box = entt::null;
     int frames = 0;
-    app.insertResourceAs<Game, SystemGame>(SystemGame::Systems {
-        .start = { app.bind([&](Scene& scene) {
+    app.resource<Simulation>()
+        .addSystem(Stage::Startup, [&](Scene& scene) {
             const entt::entity floor = scene.addEntity();
             scene.addComponent<TransformComponent>(floor, Transform { .position = { 0.0f, -0.5f, 0.0f } });
             scene.addComponent<RigidBody>(floor, RigidBody { .motionType = MotionType::Static });
@@ -532,13 +530,12 @@ void testPluginSimulatesEntities() {
             scene.addComponent<TransformComponent>(box, Transform { .position = { 0.0f, 3.0f, 0.0f } });
             scene.addComponent<RigidBody>(box);
             scene.addComponent<Collider>(box);
-        }) },
-        .lateUpdate = { app.bind([&](Scene& scene, PhysicsWorld& physics, AppControl& control) {
+        })
+        .addSystem(Stage::LateUpdate, [&](Scene& scene, PhysicsWorld& physics, AppControl& control) {
             const auto* body = scene.tryGet<PhysicsBody>(box);
             const bool asleep = body && !physics.bodiesNoLock().IsActive(body->id);
             if (asleep || ++frames == 1000) control.requestExit();
-        }) },
-    });
+        });
     app.addPlugin(DefaultApplicationPlugin {});
     app.run();
 

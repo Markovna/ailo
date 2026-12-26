@@ -1,6 +1,5 @@
 #include "app/App.h"
 #include "app/Application.h"
-#include "app/SystemGame.h"
 #include "ecs/Transform.h"
 #include "Testing.h"
 
@@ -56,27 +55,28 @@ private:
     std::string m_path;
 };
 
-// Runs its systems in order, until one of them requests exit.
+// Runs only systems, until one of them requests exit.
 class SystemApplication final : public Application {
 public:
-    struct Systems {
-        SystemList start;
-        SystemList tick;
-        SystemList stop;
-    };
+    explicit SystemApplication(Simulation& simulation) : m_simulation(simulation) {}
 
-    explicit SystemApplication(Systems systems) : m_systems(std::move(systems)) {}
-
-    void start() override { m_systems.start(); }
+    void start() override { m_simulation.run(Stage::Startup); }
     bool tick() override {
-        m_systems.tick();
+        m_simulation.run(Stage::Update);
         return true;
     }
-    void stop() override { m_systems.stop(); }
+    void stop() override { m_simulation.run(Stage::Shutdown); }
 
 private:
-    Systems m_systems;
+    Simulation& m_simulation;
 };
+
+// Returns the Simulation that the application runs.
+Simulation& insertSystemApplication(App& app) {
+    auto& simulation = app.resource<Simulation>();
+    app.insertResourceAs<Application, SystemApplication>(simulation);
+    return simulation;
+}
 
 void tickTime(Time& time) { time.elapsed += time.delta; }
 
@@ -198,27 +198,24 @@ void testSystems() {
     app.insertResource<Counter>();
 
     std::vector<std::string> order;
-    app.insertResourceAs<Application, SystemApplication>(SystemApplication::Systems {
-        .start = { app.bind([&order](Scene& scene) {
+    insertSystemApplication(app)
+        .addSystem(Stage::Startup, [&order](Scene& scene) {
             order.push_back("start");
             auto e = scene.addEntity();
             scene.addComponent<Position>(e);
             scene.addComponent<Velocity>(e, 10.0f);
-        }) },
-        .tick = {
-            app.bind(tickTime),
-            app.bind(move),
-            app.bind([&order](Counter& c, AppControl& control) {
-                order.push_back("tick");
-                if (++c.value == 3) control.requestExit();
-            }),
-        },
-        .stop = { app.bind([&order](const Counter* c, Device* optional) {
+        })
+        .addSystem(Stage::Update, tickTime)
+        .addSystem(Stage::Update, move)
+        .addSystem(Stage::Update, [&order](Counter& c, AppControl& control) {
+            order.push_back("tick");
+            if (++c.value == 3) control.requestExit();
+        })
+        .addSystem(Stage::Shutdown, [&order](const Counter* c, Device* optional) {
             CHECK(c && c->value == 3);
             CHECK_EQ(optional, nullptr);
             order.push_back("stop");
-        }) },
-    });
+        });
     app.run();
 
     CHECK_EQ(app.resource<Counter>().value, 3);
@@ -237,11 +234,9 @@ struct CounterPlugin {
     void build(App& app) {
         app.insertResource<Counter>(start);
         // Plugins are kept alive by the App, so capturing `this` is safe.
-        app.insertResourceAs<Application, SystemApplication>(SystemApplication::Systems {
-            .tick = { app.bind([this](Counter& c, AppControl& control) {
-                c.value += 1;
-                if (c.value >= start + 1002) control.requestExit();
-            }) },
+        insertSystemApplication(app).addSystem(Stage::Update, [this](Counter& c, AppControl& control) {
+            c.value += 1;
+            if (c.value >= start + 1002) control.requestExit();
         });
     }
 };
@@ -270,11 +265,9 @@ void testPlugins() {
 void testCannotAddPluginsWhileRunning() {
     App app;
     bool threw = false;
-    app.insertResourceAs<Application, SystemApplication>(SystemApplication::Systems {
-        .start = { app.bind([&app, &threw](AppControl& control) {
-            try { app.addPlugin(DependentPlugin {}); } catch (const std::logic_error&) { threw = true; }
-            control.requestExit();
-        }) },
+    insertSystemApplication(app).addSystem(Stage::Startup, [&app, &threw](AppControl& control) {
+        try { app.addPlugin(DependentPlugin {}); } catch (const std::logic_error&) { threw = true; }
+        control.requestExit();
     });
     app.run();
     CHECK(threw);
@@ -287,9 +280,7 @@ void testAppTeardownOrder() {
         App app;
         auto& device = app.insertResource<Device>("gpu");
         app.insertResource<Renderer>(device);
-        app.insertResourceAs<Application, SystemApplication>(SystemApplication::Systems {
-            .tick = { app.bind([](AppControl& control) { control.requestExit(); }) },
-        });
+        insertSystemApplication(app).addSystem(Stage::Update, [](AppControl& control) { control.requestExit(); });
         app.run();
     }
     const std::vector<std::string> expected { "Device()", "Renderer()", "~Renderer()", "~Device()" };
@@ -476,55 +467,68 @@ void testBindMoveOnly() {
     CHECK_EQ(app.resource<Counter>().value, 10);
 }
 
-void testSystemList() {
+void testStageOrder() {
     App app;
-    std::vector<std::string> order;
+    auto& simulation = app.resource<Simulation>();
+    std::string calls;
+    // Two plugins, each adding systems to the same stages.
+    for (const char plugin : { 'a', 'b' }) {
+        for (const Stage stage : { Stage::Startup, Stage::Update, Stage::LateUpdate, Stage::Shutdown }) {
+            simulation.addSystem(stage, [&calls, plugin] { calls += plugin; });
+        }
+    }
+    CHECK_EQ(calls, "");
 
-    struct Lists {
-        SystemList empty;
-        SystemList filled;
-    };
-    Lists lists {
-        .filled = {
-            app.bind([&order] { order.push_back("first"); }),
-            app.bind([&order] { order.push_back("second"); }),
-            app.bind([&order] { order.push_back("third"); }),
-        },
-    };
-    CHECK(order.empty());
-
-    lists.empty();
-    CHECK(order.empty());
-
-    lists.filled();
-    lists.filled();
-    const std::vector<std::string> expected { "first", "second", "third", "first", "second", "third" };
-    CHECK_EQ(order, expected);
-}
-
-void testSystemGame() {
-    App app;
-    std::vector<std::string> calls;
-    auto record = [&](std::string name) { return app.bind([&calls, name] { calls.push_back(name); }); };
-    auto& game = app.insertResourceAs<Game, SystemGame>(SystemGame::Systems {
-        .start = { record("start") },
-        .update = { record("update 1"), record("update 2") },
-        .fixedUpdate = { record("fixedUpdate") },
-        .lateUpdate = { record("lateUpdate") },
-        .stop = { record("stop") },
-    });
-    CHECK_EQ(&app.resource<Game>(), &game);
-
-    auto callsOf = [&calls](auto&& run) {
+    auto callsOf = [&](Stage stage) {
         calls.clear();
-        run();
+        simulation.run(stage);
         return calls;
     };
-    CHECK_EQ(callsOf([&] { game.start(); }), std::vector<std::string> { "start" });
-    CHECK_EQ(callsOf([&] { game.update(0.0f); }), (std::vector<std::string> { "update 1", "update 2" }));
-    CHECK_EQ(callsOf([&] { game.fixedUpdate(0.0f); }), std::vector<std::string> { "fixedUpdate" });
-    CHECK_EQ(callsOf([&] { game.lateUpdate(0.0f); }), std::vector<std::string> { "lateUpdate" });
-    CHECK_EQ(callsOf([&] { game.stop(); }), std::vector<std::string> { "stop" });
+    CHECK_EQ(callsOf(Stage::Startup), "ab");
+    CHECK_EQ(callsOf(Stage::Update), "ab");
+    CHECK_EQ(callsOf(Stage::Update), "ab");
+    CHECK_EQ(callsOf(Stage::FixedUpdate), "");
+    CHECK_EQ(callsOf(Stage::LateUpdate), "ab");
+    CHECK_EQ(callsOf(Stage::Shutdown), "ba");
+}
+
+void testAddSystemReportsMissingResource() {
+    App app;
+    std::string message;
+    try {
+        app.resource<Simulation>().addSystem(Stage::Update, [](Counter&) {}, "needsCounter");
+    } catch (const std::runtime_error& e) {
+        message = e.what();
+    }
+    CHECK(message.contains("needsCounter"));
+    CHECK(message.contains("Counter'"));
+}
+
+void testCannotAddSystemsWhileAStageRuns() {
+    App app;
+    auto& simulation = app.resource<Simulation>();
+    int calls = 0;
+    simulation.addSystem(Stage::Startup, [](Simulation& simulation) {
+        simulation.addSystem(Stage::Update, [] {});
+    });
+    simulation.addSystem(Stage::Update, [&calls] { calls++; });
+    CHECK_THROWS(simulation.run(Stage::Startup));
+
+    // The exception ended the stage.
+    simulation.addSystem(Stage::Update, [&calls] { calls++; });
+    simulation.run(Stage::Update);
+    CHECK_EQ(calls, 2);
+}
+
+void testSystemsAreDestroyedBeforeResources() {
+    g_log.clear();
+    {
+        App app;
+        auto& device = app.insertResource<Device>("gpu");
+        app.resource<Simulation>().addSystem(Stage::Update, [state = std::make_unique<Renderer>(device)] {});
+    }
+    const std::vector<std::string> expected { "Device()", "Renderer()", "~Renderer()", "~Device()" };
+    CHECK_EQ(g_log, expected);
 }
 
 // Ends by returning false from the last tick.
@@ -564,16 +568,13 @@ void testRunCallsApplication() {
 void testExitFinishesTheTick() {
     App app;
     std::vector<std::string> order;
-    app.insertResourceAs<Application, SystemApplication>(SystemApplication::Systems {
-        .tick = {
-            app.bind([&order](AppControl& control) {
-                order.push_back("exit");
-                control.requestExit();
-            }),
-            app.bind([&order] { order.push_back("rest of the tick"); }),
-        },
-        .stop = { app.bind([&order] { order.push_back("stop"); }) },
-    });
+    insertSystemApplication(app)
+        .addSystem(Stage::Update, [&order](AppControl& control) {
+            order.push_back("exit");
+            control.requestExit();
+        })
+        .addSystem(Stage::Update, [&order] { order.push_back("rest of the tick"); })
+        .addSystem(Stage::Shutdown, [&order] { order.push_back("stop"); });
     app.run();
     CHECK_EQ(order, (std::vector<std::string> { "exit", "rest of the tick", "stop" }));
     CHECK_EQ(app.resource<Tick>().current, 1);
@@ -582,14 +583,13 @@ void testExitFinishesTheTick() {
 void testExitInStartRunsNoTick() {
     App app;
     std::vector<std::string> order;
-    app.insertResourceAs<Application, SystemApplication>(SystemApplication::Systems {
-        .start = { app.bind([&order](AppControl& control) {
+    insertSystemApplication(app)
+        .addSystem(Stage::Startup, [&order](AppControl& control) {
             order.push_back("start");
             control.requestExit();
-        }) },
-        .tick = { app.bind([&order] { order.push_back("tick"); }) },
-        .stop = { app.bind([&order] { order.push_back("stop"); }) },
-    });
+        })
+        .addSystem(Stage::Update, [&order] { order.push_back("tick"); })
+        .addSystem(Stage::Shutdown, [&order] { order.push_back("stop"); });
     app.run();
     CHECK_EQ(order, (std::vector<std::string> { "start", "stop" }));
     CHECK_EQ(app.resource<Tick>().current, 0);
@@ -598,10 +598,9 @@ void testExitInStartRunsNoTick() {
 void testStopIsSkippedOnException() {
     App app;
     bool stopped = false;
-    app.insertResourceAs<Application, SystemApplication>(SystemApplication::Systems {
-        .tick = { app.bind([] { throw std::runtime_error("tick failed"); }) },
-        .stop = { app.bind([&stopped] { stopped = true; }) },
-    });
+    insertSystemApplication(app)
+        .addSystem(Stage::Update, [] { throw std::runtime_error("tick failed"); })
+        .addSystem(Stage::Shutdown, [&stopped] { stopped = true; });
     CHECK_THROWS(app.run());
     CHECK(!stopped);
 }
@@ -645,8 +644,10 @@ void runAppTests() {
     ailo::test::run("app/testBindLocalIsPerBind", testBindLocalIsPerBind);
     ailo::test::run("app/testBindMultipleLocalsOfSameType", testBindMultipleLocalsOfSameType);
     ailo::test::run("app/testBindMoveOnly", testBindMoveOnly);
-    ailo::test::run("app/testSystemList", testSystemList);
-    ailo::test::run("app/testSystemGame", testSystemGame);
+    ailo::test::run("app/testStageOrder", testStageOrder);
+    ailo::test::run("app/testAddSystemReportsMissingResource", testAddSystemReportsMissingResource);
+    ailo::test::run("app/testCannotAddSystemsWhileAStageRuns", testCannotAddSystemsWhileAStageRuns);
+    ailo::test::run("app/testSystemsAreDestroyedBeforeResources", testSystemsAreDestroyedBeforeResources);
     ailo::test::run("app/testRunNeedsApplication", testRunNeedsApplication);
     ailo::test::run("app/testRunCallsApplication", testRunCallsApplication);
     ailo::test::run("app/testExitFinishesTheTick", testExitFinishesTheTick);

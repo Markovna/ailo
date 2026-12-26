@@ -1,7 +1,7 @@
 #include "DefaultApplication.h"
 
 #include "App.h"
-#include "Game.h"
+#include "Simulation.h"
 #include "Time.h"
 #include "ecs/AnimationSystem.h"
 #include "ecs/CameraController.h"
@@ -13,17 +13,17 @@
 
 namespace ailo {
 
-DefaultApplication::DefaultApplication(EventLoop& events, SceneRenderer& renderer, Game& game,
+DefaultApplication::DefaultApplication(EventLoop& events, SceneRenderer& renderer, Simulation& simulation,
                                        Time& time, FixedTime& fixed,
                                        PhysicsSimulation* physics, AnimationSystem* animation,
                                        CameraController* camera, UiLayer* ui)
-    : m_events(events), m_renderer(renderer), m_game(game),
+    : m_events(events), m_renderer(renderer), m_simulation(simulation),
       m_time(time), m_fixed(fixed),
       m_physics(physics), m_animation(animation),
       m_camera(camera), m_ui(ui) {}
 
 void DefaultApplication::start() {
-    m_game.start();
+    m_simulation.run(Stage::Startup);
 }
 
 bool DefaultApplication::tick() {
@@ -41,16 +41,16 @@ bool DefaultApplication::tick() {
     m_events.processInput();
     if (m_ui) m_ui->beginFrame(m_time.realDelta);
     if (m_camera) m_camera->update(m_time.delta);
-    m_game.update(m_time.delta);
+    m_simulation.run(Stage::Update);
 
     m_fixed.forEachStep([&] {
         if (m_physics) m_physics->step(m_fixed.step);
-        m_game.fixedUpdate(m_fixed.step);
+        m_simulation.run(Stage::FixedUpdate);
     });
 
     if (m_animation) m_animation->update(m_time.delta);
     if (m_physics) m_physics->interpolate(m_fixed.alpha);
-    m_game.lateUpdate(m_time.delta);
+    m_simulation.run(Stage::LateUpdate);
 
     m_renderer.render();
     if (m_ui) m_ui->endFrame();
@@ -58,12 +58,12 @@ bool DefaultApplication::tick() {
 }
 
 void DefaultApplication::stop() {
-    m_game.stop();
+    m_simulation.run(Stage::Shutdown);
 }
 
 void DefaultApplicationPlugin::build(App& app) {
     app.insertResourceAs<Application, DefaultApplication>(
-        app.resource<EventLoop>(), app.resource<SceneRenderer>(), app.resource<Game>(),
+        app.resource<EventLoop>(), app.resource<SceneRenderer>(), app.resource<Simulation>(),
         app.resource<Time>(), app.resource<FixedTime>(),
         app.tryResource<PhysicsSimulation>(), app.tryResource<AnimationSystem>(),
         app.tryResource<CameraController>(), app.tryResource<UiLayer>());

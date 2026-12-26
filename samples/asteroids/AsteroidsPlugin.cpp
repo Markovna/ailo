@@ -13,7 +13,6 @@
 #include <imgui.h>
 
 #include "app/App.h"
-#include "app/SystemGame.h"
 #include "assets/AssetServer.h"
 #include "ecs/Camera.h"
 #include "ecs/Hierarchy.h"
@@ -923,14 +922,11 @@ void AsteroidsPlugin::build(App& app) {
     app.insertResource<AsteroidsGame>();
     app.insertResource<AsteroidsInput>();
 
-    app.insertResourceAs<Game, SystemGame>(SystemGame::Systems {
-        .start = { app.bind(setup, "Asteroids::setup") },
-        .update = {
-            app.bind(handleInput, "Asteroids::handleInput"),
-            app.bind(update, "Asteroids::update"),
-            app.bind(drawHud, "Asteroids::drawHud"),
-        },
-    });
+    app.resource<Simulation>()
+        .addSystem(Stage::Startup, setup, "Asteroids::setup")
+        .addSystem(Stage::Update, handleInput, "Asteroids::handleInput")
+        .addSystem(Stage::Update, update, "Asteroids::update")
+        .addSystem(Stage::Update, drawHud, "Asteroids::drawHud");
 }
 
 }

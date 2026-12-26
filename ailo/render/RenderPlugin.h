@@ -28,7 +28,7 @@ struct WindowSwapChain {
 //           therefore be inserted before this plugin is built).
 //           GPU objects are owned through Unique handles, whose destruction the RenderAPI defers until the GPU is done
 //           with them, so they can be released at any point, as long as it is before the RenderAPI is destroyed:
-//           own them through resources inserted after the RenderAPI (or release them in Game::stop).
+//           own them through resources inserted after the RenderAPI.
 struct RenderPlugin {
     RendererSettings settings;
 

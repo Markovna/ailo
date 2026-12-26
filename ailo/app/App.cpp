@@ -18,6 +18,13 @@ App::App() {
     m_world.insertResource<AppControl>();
     m_world.insertResource<FixedTime>();
     m_world.insertResource(Tick { .current = 0 });
+    m_world.insertResource<Simulation>(m_world);
+}
+
+App::~App() {
+    // The Simulation is one of the first resources, so the World destroys it after those that its systems may refer to,
+    // such as the asset storages.
+    m_world.resource<Simulation>().clear();
 }
 
 void App::run() {
