@@ -8,6 +8,7 @@
 #include <imgui.h>
 
 #include "app/App.h"
+#include "app/SystemGame.h"
 #include "assets/AssetServer.h"
 #include "ecs/AnimatorComponent.h"
 #include "ecs/Camera.h"
@@ -22,7 +23,6 @@
 #include "render/Renderer.h"
 #include "render/Skybox.h"
 #include "render/Texture.h"
-#include "ui/ImGuiPlugin.h"
 #include "ui/OrbitCameraPlugin.h"
 
 namespace ailo {
@@ -71,6 +71,76 @@ void addSpotLight(Scene& scene, const glm::vec3& position, const glm::vec3& dire
     scene.addComponent<SpotLight>(entity, light);
 }
 
+// Positions are in Sponza's scaled space (the model is authored with a 0.008 root scale).
+void addSponzaLights(Scene& scene) {
+    constexpr glm::vec3 kFire { 1.0f, 0.55f, 0.2f };
+    constexpr glm::vec3 kLamp { 1.0f, 0.75f, 0.45f };
+    constexpr glm::vec3 kMoon { 0.45f, 0.6f, 1.0f };
+    constexpr float kArcadeBays[] { -6.4f, -3.5f, -0.5f, 2.4f, 5.4f };
+
+    // Fires in the four hanging bowls around the atrium.
+    for (const float x : { -4.95f, 3.9f }) {
+        for (const float z : { -1.76f, 1.15f }) {
+            addPointLight(scene, { x, 1.15f, z }, { .color = kFire, .intensity = 3.0f, .radius = 4.5f });
+        }
+    }
+
+    // Lamps under each ground-floor arcade bay on both sides.
+    for (const float x : kArcadeBays) {
+        for (const float z : { -3.8f, 3.3f }) {
+            addPointLight(scene, { x, 2.6f, z }, { .color = kLamp, .intensity = 1.5f, .radius = 3.5f });
+        }
+    }
+
+    // Dimmer, cooler light along the upper gallery.
+    for (const float x : kArcadeBays) {
+        for (const float z : { -3.8f, 3.3f }) {
+            addPointLight(scene, { x, 5.4f, z }, { .color = kMoon, .intensity = 0.8f, .radius = 3.5f });
+        }
+    }
+
+    // Uplights above the planters and hanging bowls, aimed at the banners hanging from the gallery railing.
+    for (const float x : { -4.95f, -1.95f, 0.95f, 3.9f }) {
+        for (const auto& [z, toBanner] : { std::pair { 1.2f, 0.44f }, std::pair { -1.8f, -0.42f } }) {
+            addSpotLight(scene, { x, 1.9f, z }, glm::vec3(0.0f, 1.5f, toBanner), {
+                .color = kLamp,
+                .intensity = 2.5f,
+                .radius = 3.0f,
+                .innerAngle = glm::radians(20.0f),
+                .outerAngle = glm::radians(35.0f),
+            });
+        }
+    }
+
+    // Candles along the top-floor colonnade.
+    for (const float x : kArcadeBays) {
+        for (const float z : { -2.7f, 2.0f }) {
+            addPointLight(scene, { x, 8.5f, z }, { .color = kFire, .intensity = 0.8f, .radius = 3.0f });
+        }
+    }
+
+    // The covered halls past each end of the atrium, continuing the arcade lamps and gallery light.
+    for (const float x : { -9.8f, 8.8f }) {
+        for (const float z : { -3.8f, 3.3f }) {
+            addPointLight(scene, { x, 2.6f, z }, { .color = kLamp, .intensity = 1.5f, .radius = 3.5f });
+        }
+        for (const float z : { -3.8f, -0.3f, 3.3f }) {
+            addPointLight(scene, { x, 5.4f, z }, { .color = kMoon, .intensity = 0.8f, .radius = 3.5f });
+        }
+    }
+
+    // Low lanterns at the outer planters.
+    for (const float x : { -7.7f, 6.67f }) {
+        for (const float z : { -1.8f, 1.2f }) {
+            addPointLight(scene, { x, 0.9f, z }, { .color = kFire, .intensity = 1.0f, .radius = 2.5f });
+        }
+    }
+
+    // Lion-head fountains on the end walls.
+    addPointLight(scene, { 9.4f, 1.6f, -0.3f }, { .color = kFire, .intensity = 2.0f, .radius = 3.0f });
+    addPointLight(scene, { -10.4f, 1.6f, -0.3f }, { .color = kFire, .intensity = 2.0f, .radius = 3.0f });
+}
+
 void setupScene(Scene& scene, AssetServer& server, AssetStorage<Mesh>& meshes,
                 AssetStorage<MaterialInstance>& materialInstances, AssetStorage<AnimGraph>& graphs,
                 RenderAPI& api) {
@@ -86,20 +156,7 @@ void setupScene(Scene& scene, AssetServer& server, AssetStorage<Mesh>& meshes,
             .iblIntensity = 0.5f,
         });
 
-    auto pointLight = scene.addEntity();
-    scene.addComponent<TransformComponent>(pointLight, Transform { .position = { 3.0f, 1.5f, -0.5f } });
-    scene.addComponent<PointLight>(pointLight, PointLight { .color = { 1.0f, 1.0f, 0.0f } });
-
-    auto spotLight = scene.addEntity();
-    scene.addComponent<TransformComponent>(spotLight, Transform {
-        .position = { 0.0f, 1.5f, 2.5f },
-        .rotation = glm::quatLookAt(glm::normalize(glm::vec3(0.0f, 1.0f, 0.5f)), glm::vec3(0.0f, 1.0f, 0.0f)),
-    });
-    scene.addComponent<SpotLight>(spotLight, SpotLight {
-        .color = { 1.0f, 0.0f, 0.0f },
-        .innerAngle = glm::radians(42.0f),
-        .outerAngle = glm::radians(66.0f),
-    });
+    addSponzaLights(scene);
 
     const glm::quat yaw90 = glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 
@@ -187,10 +244,10 @@ void drawConsole(Scene& scene, AssetServer& server, AssetStorage<MaterialInstanc
 }
 
 void SandboxPlugin::build(App& app) {
-    app.addPlugin(ImGuiPlugin {});   // the console needs ImGui; no-op if already added
-
-    app.addSystem(Stage::Startup, setupScene, "Sandbox::setupScene");
-    app.addSystem(Stage::Update, drawConsole, "Sandbox::drawConsole");
+    app.insertResourceAs<Game, SystemGame>(SystemGame::Systems {
+        .start = { app.bind(setupScene, "Sandbox::setupScene") },
+        .update = { app.bind(drawConsole, "Sandbox::drawConsole") },
+    });
 }
 
 }

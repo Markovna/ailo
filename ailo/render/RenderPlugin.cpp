@@ -9,6 +9,7 @@
 #include "Material.h"
 #include "Model.h"
 #include "RenderAPI.h"
+#include "SceneRenderer.h"
 #include "Texture.h"
 #include "app/App.h"
 #include "assets/AssetPlugin.h"
@@ -27,79 +28,86 @@ namespace {
 static_assert(sizeof(BonesUniform::Bone) == sizeof(glm::mat4));
 static_assert(BonesUniform::kMaxBones == model::kMaxSkinBones);
 
-struct SkinningScratch {
-    std::vector<glm::mat4> bones;
+class EntitySceneRenderer final : public SceneRenderer {
+public:
+    EntitySceneRenderer(Scene& scene, RenderAPI& api, Renderer& renderer, const Window& window,
+                        const WindowSwapChain& swapChain)
+        : m_scene(scene), m_api(api), m_renderer(renderer), m_window(window), m_swapChain(swapChain) {}
+
+    void render() override;
+
+private:
+    void updateSkinning();
+
+    Scene& m_scene;
+    RenderAPI& m_api;
+    Renderer& m_renderer;
+    const Window& m_window;
+    const WindowSwapChain& m_swapChain;
+
+    std::vector<glm::mat4> m_bones;
+    RenderScene m_renderScene;
 };
 
-struct RenderFrame {
-    RenderScene scene;
-    RenderView view;
-};
-
-// In the Render stage so that it sees the poses every PostUpdate system wrote, whatever the plugin order.
-void updateSkinning(Scene& scene, RenderAPI& api, Query<Renderable, Exclude<Disabled>> renderables,
-                    Local<SkinningScratch> scratch) {
-    for (auto&& [entity, renderable] : renderables.each()) {
+void EntitySceneRenderer::updateSkinning() {
+    for (auto&& [entity, renderable] : m_scene.view<Renderable>().each()) {
         if (!renderable.skin) continue;
 
         if (!renderable.boneBuffer.getHandle()) {
-            renderable.boneBuffer = BufferObject(&api, BufferBinding::UNIFORM, sizeof(BonesUniform));
+            renderable.boneBuffer = BufferObject(&m_api, BufferBinding::UNIFORM, sizeof(BonesUniform));
             BonesUniform identity{};
             for (auto& bone : identity.bones) {
                 bone.transform = glm::mat4(1.0f);
             }
-            renderable.boneBuffer.updateBuffer(&api, &identity, sizeof(identity));
+            renderable.boneBuffer.updateBuffer(&m_api, &identity, sizeof(identity));
         }
 
-        const Skeleton* skeleton = scene.isValid(renderable.skeleton) ? scene.tryGet<Skeleton>(renderable.skeleton) : nullptr;
+        const Skeleton* skeleton =
+            m_scene.isValid(renderable.skeleton) ? m_scene.tryGet<Skeleton>(renderable.skeleton) : nullptr;
         if (!skeleton) continue;
 
-        scratch->bones.resize(std::min<size_t>(renderable.skin->nodeIndices.size(), BonesUniform::kMaxBones));
-        if (!computeBoneMatrices(*skeleton, *renderable.skin, scratch->bones)) {
+        m_bones.resize(std::min<size_t>(renderable.skin->nodeIndices.size(), BonesUniform::kMaxBones));
+        if (!computeBoneMatrices(*skeleton, *renderable.skin, m_bones)) {
             log::error("Renderable {}: its skin uses nodes the skeleton on entity {} doesn't have",
                        entt::to_integral(entity), entt::to_integral(renderable.skeleton));
         }
-        renderable.boneBuffer.updateBuffer(&api, scratch->bones.data(), scratch->bones.size() * sizeof(glm::mat4));
+        renderable.boneBuffer.updateBuffer(&m_api, m_bones.data(), m_bones.size() * sizeof(glm::mat4));
     }
 }
 
-void render(Renderer& renderer, Scene& scene, Query<Camera, TransformComponent> cameras, const Window& window,
-            WindowSwapChain& swapChain, Local<RenderFrame> frame) {
-    if (!window.isRenderable() || !swapChain.swapChain) {
+void EntitySceneRenderer::render() {
+    updateSkinning();
+
+    if (!m_window.isRenderable() || !m_swapChain.swapChain) {
         return;
     }
 
-    const auto [width, height] = window.framebufferSize();
-    const glm::ivec2 extent(width, height);
-    RenderScene& renderScene = frame->scene;
-    RenderView& view = frame->view;
-    renderScene.clear();
+    const auto [width, height] = m_window.framebufferSize();
+    RenderView view { .extent = glm::ivec2(width, height) };
+    m_renderScene.clear();
 
     const SceneLighting* lighting = nullptr;
     const Skybox* skybox = nullptr;
+    // Not Scene::view: a camera with the Disabled tag still renders.
+    const auto cameras = m_scene.registry().view<Camera, TransformComponent>();
     if (const auto it = cameras.begin(); it != cameras.end()) {
         const Entity camera = *it;
         const Camera& cameraComponent = cameras.get<Camera>(camera);
-        view = {
-            .extent = extent,
-            .projection = cameraComponent.projection(static_cast<float>(width) / static_cast<float>(height)),
-            .view = glm::inverse(cameras.get<TransformComponent>(camera).world().toMatrix()),
-            .nearPlane = cameraComponent.nearPlane,
-            .farPlane = cameraComponent.farPlane,
-            .exposure = cameraComponent.exposure,
-        };
-        lighting = scene.tryGet<SceneLighting>(camera);
-        skybox = scene.tryGet<Skybox>(camera);
-    } else {
-        view = { .extent = extent };
+        view.projection = cameraComponent.projection(static_cast<float>(width) / static_cast<float>(height));
+        view.view = glm::inverse(cameras.get<TransformComponent>(camera).world().toMatrix());
+        view.nearPlane = cameraComponent.nearPlane;
+        view.farPlane = cameraComponent.farPlane;
+        view.exposure = cameraComponent.exposure;
+        lighting = m_scene.tryGet<SceneLighting>(camera);
+        skybox = m_scene.tryGet<Skybox>(camera);
     }
 
-    renderScene.extractLighting(lighting);
-    renderScene.extractSkybox(skybox);
-    renderScene.extractLights(scene);
-    renderScene.extractObjects(scene);
+    m_renderScene.extractLighting(lighting);
+    m_renderScene.extractSkybox(skybox);
+    m_renderScene.extractLights(m_scene);
+    m_renderScene.extractObjects(m_scene);
 
-    renderer.render(swapChain.swapChain, frame->scene, frame->view);
+    m_renderer.render(m_swapChain.swapChain, m_renderScene, view);
 }
 
 }
@@ -146,10 +154,8 @@ void RenderPlugin::build(App& app) {
     textures::createDefaultAssets(defaults, textureStorage, api);
     meshes::createDefaultAssets(defaults, meshStorage, api);
 
-    app.insertResource<Renderer>(&api, server, materialInstances, settings);
-
-    app.addSystem(Stage::Render, updateSkinning, "RenderPlugin::updateSkinning");
-    app.addSystem(Stage::Render, render, "RenderPlugin::render");
+    auto& renderer = app.insertResource<Renderer>(&api, server, materialInstances, settings);
+    app.insertResourceAs<SceneRenderer, EntitySceneRenderer>(app.world().scene(), api, renderer, window, swapChain);
 }
 
 }

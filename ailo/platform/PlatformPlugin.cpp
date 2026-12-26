@@ -1,5 +1,6 @@
 #include "PlatformPlugin.h"
 
+#include "EventLoop.h"
 #include "app/App.h"
 #include "input/InputSystem.h"
 
@@ -63,36 +64,34 @@ void Window::onSurfaceLost(std::function<void()> listener) {
 
 namespace {
 
-void pumpEvents(Platform& platform, Window& window, InputSystem& input, Time& time, FixedTime& fixed,
-                AppControl& control) {
-    platform.pumpEvents(input);
+class WindowEventLoop final : public EventLoop {
+public:
+    WindowEventLoop(Platform& platform, const Window& window, InputSystem& input)
+        : m_platform(platform), m_window(window), m_input(input) {}
 
-    while (!window.isRenderable() && !window.shouldClose()) {
-        platform.waitEvents(input);
-    }
+    void pump() override { m_platform.pumpEvents(m_input); }
+    void wait() override { m_platform.waitEvents(m_input); }
+    void processInput() override { m_input.processEvents(); }
 
-    advanceTime(time, fixed, platform.time());
+    bool canRender() const override { return m_window.isRenderable(); }
+    bool shouldClose() const override { return m_window.shouldClose(); }
+    double now() const override { return m_platform.time(); }
 
-    if (window.shouldClose()) {
-        control.requestExit();
-    }
-}
-
-void processInput(InputSystem& input) {
-    input.processEvents();
-}
+private:
+    Platform& m_platform;
+    const Window& m_window;
+    InputSystem& m_input;
+};
 
 }
 
 void PlatformPlugin::build(App& app) {
     auto& platform = app.insertResource<Platform>();
-    app.insertResource<Window>(platform, window);
-    app.insertResource<InputSystem>();
+    auto& appWindow = app.insertResource<Window>(platform, window);
+    auto& input = app.insertResource<InputSystem>();
     app.insertResource<InputCapture>();
     app.insertResource<Time>(Time { .realElapsed = platform.time() });
-
-    app.addSystem(Stage::First, pumpEvents, "PlatformPlugin::pumpEvents");
-    app.addSystem(Stage::PreUpdate, processInput, "PlatformPlugin::processInput");
+    app.insertResourceAs<EventLoop, WindowEventLoop>(platform, appWindow, input);
 }
 
 }

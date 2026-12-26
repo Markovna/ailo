@@ -1,5 +1,6 @@
 #include "AnimationPlugin.h"
 
+#include "AnimationSystem.h"
 #include "AnimatorComponent.h"
 #include "Transform.h"
 #include "app/App.h"
@@ -11,27 +12,36 @@ namespace ailo {
 
 namespace {
 
-void animate(Query<AnimatorComponent, Skeleton, Exclude<Disabled>> animators, Local<PosePool> pool, const Time& time) {
-    AILO_TRACING(AILO_TRACING_CATEGORY_ANIMATION);
+class AnimGraphSystem final : public AnimationSystem {
+public:
+    explicit AnimGraphSystem(Scene& scene) : m_scene(scene) {}
 
-    for (auto [entity, animator, skeleton] : animators.each()) {
-        if (!animator.playing || !animator.graph) {
-            continue;
-        }
+    void update(float dt) override {
+        AILO_TRACING(AILO_TRACING_CATEGORY_ANIMATION);
 
-        if (!animator.manualUpdate) {
-            animator.update(time.delta);
+        for (auto [entity, animator, skeleton] : m_scene.view<AnimatorComponent, Skeleton>().each()) {
+            if (!animator.playing || !animator.graph) {
+                continue;
+            }
+
+            if (!animator.manualUpdate) {
+                animator.update(dt);
+            }
+            animator.graph->evaluate(skeleton, m_poses, skeleton.pose);
+            skeleton.updateModelPose();
         }
-        animator.graph->evaluate(skeleton, *pool, skeleton.pose);
-        skeleton.updateModelPose();
     }
-}
+
+private:
+    Scene& m_scene;
+    PosePool m_poses;
+};
 
 }
 
 void AnimationPlugin::build(App& app) {
     addAssetType<AnimGraph>(app);
-    app.addSystem(Stage::PostUpdate, animate, "AnimationPlugin::animate");
+    app.insertResourceAs<AnimationSystem, AnimGraphSystem>(app.world().scene());
 }
 
 }

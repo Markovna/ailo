@@ -1,4 +1,5 @@
 #include "app/App.h"
+#include "app/DefaultApplication.h"
 #include "app/Main.h"
 #include "assets/AssetPlugin.h"
 #include "ecs/AnimationPlugin.h"
@@ -25,6 +26,7 @@ int ailoMain(int, char**) {
             .addPlugin(PhysicsPlugin {})
             .addPlugin(OrbitCameraPlugin {})
             .addPlugin(SandboxPlugin {})
+            .addPlugin(DefaultApplicationPlugin {})
             .run();
     } catch (const std::exception& e) {
         log::error("{}", e.what());

@@ -2,7 +2,6 @@
 
 #include <concepts>
 #include <functional>
-#include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -85,7 +84,7 @@ private:
     view_type m_view;
 };
 
-// State owned by one system instance, persisting across its runs. Default-constructed when the system is added.
+// State owned by one system instance, persisting across its runs. Default-constructed when the system is bound.
 // Taken by value (or const&) as a system parameter; it is a handle, the value lives in the system.
 template<typename T>
 class Local {
@@ -100,9 +99,8 @@ private:
     T* m_value;
 };
 
-// Stage systems call fetch on every run. A specialization may declare `using State = ...;` and take
-// `fetch(World&, State&)`: the state is stored per system.
-// Bound systems call bind once, store the resulting Bound and call get on it on every run.
+// Tells App::bind how to make an argument of type T: bind is called once, its result is stored with the system, and get
+// turns it into the argument on every run.
 template<typename T>
 struct SystemParam {
     static_assert(always_false<T>,
@@ -112,7 +110,6 @@ struct SystemParam {
 
 template<typename T>
 struct SystemParam<T&> {
-    static T& fetch(World& world) { return world.resource<std::remove_const_t<T>>(); }
     static bool available(const World& world) { return world.hasResource<std::remove_const_t<T>>(); }
     static std::string_view typeName() { return entt::type_name<std::remove_const_t<T>>::value(); }
 
@@ -123,7 +120,6 @@ struct SystemParam<T&> {
 
 template<typename T>
 struct SystemParam<T*> {
-    static T* fetch(World& world) { return world.tryResource<std::remove_const_t<T>>(); }
     static bool available(const World&) { return true; }
     static std::string_view typeName() { return entt::type_name<std::remove_const_t<T>>::value(); }
 
@@ -132,16 +128,15 @@ struct SystemParam<T*> {
     static T* get(Bound resource) { return resource; }
 };
 
-template<>
-struct SystemParam<World&> {
-    static World& fetch(World& world) { return world; }
-    static bool available(const World&) { return true; }
-    static std::string_view typeName() { return "World"; }
+template<typename T>
+    requires std::same_as<std::remove_const_t<T>, World>
+struct SystemParam<T&> {
+    static_assert(always_false<T>,
+        "Systems can't take World&: take the specific resources, Scene& or a Query<...>");
 };
 
 template<>
 struct SystemParam<Scene&> {
-    static Scene& fetch(World& world) { return world.scene(); }
     static bool available(const World&) { return true; }
     static std::string_view typeName() { return "Scene"; }
 
@@ -152,7 +147,6 @@ struct SystemParam<Scene&> {
 
 template<typename... Cs>
 struct SystemParam<Query<Cs...>> {
-    static Query<Cs...> fetch(World& world) { return Query<Cs...> { world.scene().registry() }; }
     static bool available(const World&) { return true; }
     static std::string_view typeName() { return entt::type_name<Query<Cs...>>::value(); }
 
@@ -172,8 +166,6 @@ struct SystemParam<Query<Cs...>&> {
 template<typename T>
 struct SystemParam<Local<T>> {
     static_assert(std::is_default_constructible_v<T>, "Local<T> requires a default-constructible T");
-    using State = T;
-    static Local<T> fetch(World&, T& state) { return Local<T> { state }; }
     static bool available(const World&) { return true; }
     static std::string_view typeName() { return entt::type_name<Local<T>>::value(); }
 
@@ -191,27 +183,6 @@ struct SystemParam<Local<T>&> {
 };
 
 namespace detail {
-
-struct no_state {};
-
-template<typename P>
-struct param_state { using type = no_state; };
-
-template<typename P>
-    requires requires { typename SystemParam<P>::State; }
-struct param_state<P> { using type = typename SystemParam<P>::State; };
-
-template<typename P>
-using param_state_t = typename param_state<P>::type;
-
-template<typename P>
-decltype(auto) fetchParam(World& world, param_state_t<P>& state) {
-    if constexpr (std::is_same_v<param_state_t<P>, no_state>) {
-        return SystemParam<P>::fetch(world);
-    } else {
-        return SystemParam<P>::fetch(world, state);
-    }
-}
 
 // Generic lambdas (auto parameters) are not supported: parameter types must be concrete.
 template<typename F>
@@ -242,45 +213,6 @@ void requireParams(const World& world, std::string_view systemName) {
     ((SystemParam<Args>::available(world) ? void() : throwMissingSystemParam(systemName, SystemParam<Args>::typeName())), ...);
 }
 
-}
-
-// A type-erased system: a callable whose parameters are resolved from the World on every run.
-struct System {
-    std::string name;
-    move_only_function<void(World&)> run;
-
-    // Throws for the first required parameter that is not available in the world.
-    void validate(const World& world) const { validator(world, name); }
-
-    void (*validator)(const World&, std::string_view name) = nullptr;
-};
-
-namespace detail {
-
-template<typename F, typename... Args>
-System makeSystem(F&& f, type_list<Args...>, std::string name) {
-    System system;
-    system.name = std::move(name);
-    // States are indexed by parameter position, so two Local<T> of the same T get separate slots.
-    system.run = [f = std::forward<F>(f), states = std::tuple<param_state_t<Args>...> {}](World& world) mutable {
-        [&]<std::size_t... I>(std::index_sequence<I...>) {
-            f(fetchParam<Args>(world, std::get<I>(states))...);
-        }(std::index_sequence_for<Args...> {});
-    };
-    system.validator = &requireParams<Args...>;
-    return system;
-}
-
-}
-
-template<typename F>
-System makeSystem(F&& f, std::string name = {}) {
-    using Fn = std::decay_t<F>;
-    using Args = typename detail::function_traits<Fn>::args_list;
-    if (name.empty()) {
-        name = entt::type_name<Fn>::value();
-    }
-    return detail::makeSystem(Fn(std::forward<F>(f)), Args {}, std::move(name));
 }
 
 // A system whose parameters were resolved when it was created, by App::bind.
@@ -318,8 +250,6 @@ namespace detail {
 
 template<typename F, typename... Args>
 BoundSystem bindSystem(World& world, F&& f, type_list<Args...>, std::string_view name) {
-    static_assert((!std::is_same_v<std::remove_cvref_t<Args>, World> && ...),
-        "Bound systems can't take World&: take the specific resources, Scene& or a Query<...>");
     requireParams<Args...>(world, name);
 
     // The World allocates every resource separately and never removes one, so the pointers stay valid.

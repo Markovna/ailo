@@ -37,7 +37,7 @@ JPH::ShapeRefC buildShape(const Collider& collider, const glm::vec3& scale);
 // The entity a body was created for.
 entt::entity entityOf(PhysicsWorld& world, JPH::BodyID id);
 
-// One fixed step of the simulation, as PhysicsPlugin runs it in FixedUpdate. The steps below always run together,
+// One fixed step of the simulation, as PhysicsSimulation::step runs it. The steps below always run together,
 // in this order: createPendingBodies, pushTransforms, PhysicsWorld::step(dt), pullTransforms.
 void fixedUpdate(entt::registry& registry, PhysicsWorld& world, float dt);
 
@@ -53,7 +53,7 @@ void pushTransforms(entt::registry& registry, PhysicsWorld& world, float step);
 void pullTransforms(entt::registry& registry, PhysicsWorld& world);
 
 // PhysicsBody → ECS: writes previous..current at `alpha` into the world transform of dynamic bodies.
-// Runs in PostUpdate, separately from fixedUpdate: once per frame, however many fixed steps the frame had.
+// Runs separately from fixedUpdate: once per frame, however many fixed steps the frame had.
 void interpolate(entt::registry& registry, float alpha);
 
 }

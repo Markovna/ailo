@@ -5,6 +5,7 @@
 
 #include <imgui.h>
 
+#include "UiLayer.h"
 #include "app/App.h"
 #include "input/InputSystem.h"
 #include "platform/PlatformPlugin.h"
@@ -85,28 +86,35 @@ void subscribeInput(InputSystem& input) {
     });
 }
 
-void beginFrame(const Window& window, const Time& time, InputCapture& capture) {
-    ImGuiIO& io = ImGui::GetIO();
-    io.DeltaTime = time.realDelta > 0.0f ? time.realDelta : 1.0f / 60.0f;
+class ImGuiLayer final : public UiLayer {
+public:
+    ImGuiLayer(const Window& window, InputCapture& capture) : m_window(window), m_capture(capture) {}
 
-    auto size = window.size();
-    auto fbSize = window.framebufferSize();
-    io.DisplaySize = ImVec2(static_cast<float>(size.width), static_cast<float>(size.height));
-    io.DisplayFramebufferScale = ImVec2(
-        size.width > 0 ? static_cast<float>(fbSize.width) / static_cast<float>(size.width) : 1.0f,
-        size.height > 0 ? static_cast<float>(fbSize.height) / static_cast<float>(size.height) : 1.0f);
+    void beginFrame(float dt) override {
+        ImGuiIO& io = ImGui::GetIO();
+        io.DeltaTime = dt > 0.0f ? dt : 1.0f / 60.0f;
 
-    ImGui::NewFrame();
+        auto size = m_window.size();
+        auto fbSize = m_window.framebufferSize();
+        io.DisplaySize = ImVec2(static_cast<float>(size.width), static_cast<float>(size.height));
+        io.DisplayFramebufferScale = ImVec2(
+            size.width > 0 ? static_cast<float>(fbSize.width) / static_cast<float>(size.width) : 1.0f,
+            size.height > 0 ? static_cast<float>(fbSize.height) / static_cast<float>(size.height) : 1.0f);
 
-    capture.mouse = io.WantCaptureMouse;
-    capture.keyboard = io.WantCaptureKeyboard;
-}
+        ImGui::NewFrame();
 
-// NewFrame asserts that the previous frame was ended. The overlay pass ends it via ImGui::Render(),
-// but it doesn't run when the renderer skips a frame. EndFrame() is a no-op if the frame already ended.
-void endFrame() {
-    ImGui::EndFrame();
-}
+        m_capture.mouse = io.WantCaptureMouse;
+        m_capture.keyboard = io.WantCaptureKeyboard;
+    }
+
+    // NewFrame asserts that the previous frame was ended. The overlay pass ends it via ImGui::Render(),
+    // but it doesn't run when the renderer skips a frame. EndFrame() is a no-op if the frame already ended.
+    void endFrame() override { ImGui::EndFrame(); }
+
+private:
+    const Window& m_window;
+    InputCapture& m_capture;
+};
 
 }
 
@@ -123,8 +131,7 @@ void ImGuiPlugin::build(App& app) {
     subscribeInput(app.resource<InputSystem>());
     subscribeTouch(app.resource<InputSystem>(), app.insertResource<ImGuiTouch>());
 
-    app.addSystem(Stage::PreUpdate, beginFrame, "ImGuiPlugin::beginFrame");
-    app.addSystem(Stage::Last, endFrame, "ImGuiPlugin::endFrame");
+    app.insertResourceAs<UiLayer, ImGuiLayer>(app.resource<Window>(), app.resource<InputCapture>());
 }
 
 }

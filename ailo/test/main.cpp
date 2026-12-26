@@ -1,6 +1,7 @@
 #include "Testing.h"
 
 void runAppTests();
+void runDefaultApplicationTests();
 void runAssetServerTests();
 void runEmbeddedAssetTests();
 void runTextureTests();
@@ -24,6 +25,7 @@ void runRenderPrepTests();
 
 int main() {
     runAppTests();
+    runDefaultApplicationTests();
     runAssetServerTests();
     runEmbeddedAssetTests();
     runTextureTests();

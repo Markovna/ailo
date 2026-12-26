@@ -138,6 +138,7 @@ add_library(ailo STATIC
     ecs/Lights.h
     ecs/Camera.cpp
     ecs/Camera.h
+    ecs/CameraController.h
     render/Renderable.cpp
     render/Renderable.h
     render/Skin.h
@@ -147,6 +148,7 @@ add_library(ailo STATIC
     ecs/AnimatorComponent.h
     ecs/AnimationPlugin.cpp
     ecs/AnimationPlugin.h
+    ecs/AnimationSystem.h
     ecs/AnimGraph.cpp
     ecs/AnimGraph.h
     animation/ExprVM.h
@@ -157,13 +159,19 @@ add_library(ailo STATIC
     ecs/PoseOps.h
     ecs/Spawn.cpp
     ecs/Spawn.h
+    platform/EventLoop.h
     platform/NativeWindow.h
     platform/Platform.h
     app/App.cpp
     app/App.h
+    app/Application.h
+    app/DefaultApplication.cpp
+    app/DefaultApplication.h
+    app/Game.h
     app/Main.cpp
     app/Main.h
     app/System.h
+    app/SystemGame.h
     app/Time.h
     app/World.h
     assets/AssetPlugin.cpp
@@ -172,10 +180,12 @@ add_library(ailo STATIC
     platform/PlatformPlugin.h
     render/RenderPlugin.cpp
     render/RenderPlugin.h
+    render/SceneRenderer.h
     ui/ImGuiPlugin.cpp
     ui/ImGuiPlugin.h
     ui/OrbitCameraPlugin.cpp
     ui/OrbitCameraPlugin.h
+    ui/UiLayer.h
     physics/PhysicsBodies.cpp
     physics/PhysicsBodies.h
     physics/PhysicsComponents.h
@@ -183,6 +193,7 @@ add_library(ailo STATIC
     physics/PhysicsMath.h
     physics/PhysicsPlugin.cpp
     physics/PhysicsPlugin.h
+    physics/PhysicsSimulation.h
     physics/PhysicsWorld.cpp
     physics/PhysicsWorld.h
     assets/AssetReader.h

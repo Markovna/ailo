@@ -34,12 +34,14 @@ struct OrbitCamera {
 };
 
 // Requires: PlatformPlugin.
+// Resources: CameraController.
 // Input:  Alt + LMB drag rotates, Alt + Ctrl + LMB drag pans, wheel zooms. Ignored while InputCapture::mouse is set.
 //         Flies like the Unity scene view: WASD moves, Q/E move down/up, Shift moves faster (keys ignored while
 //         InputCapture::keyboard is set). Holding RMB looks around in place and makes the wheel change flySpeed.
 //         Touch: one finger drag rotates, two fingers pan and pinch to zoom. Touches that start while
 //         InputCapture::mouse is set (on ImGui) are ignored until they are released.
-// Update: applies the input to every entity with OrbitCamera + TransformComponent and writes its world transform.
+// CameraController::update: applies the input to every entity with OrbitCamera + TransformComponent and writes its world
+//         transform.
 struct OrbitCameraPlugin {
     void build(App& app);
 };

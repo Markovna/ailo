@@ -13,6 +13,7 @@
 #include <imgui.h>
 
 #include "app/App.h"
+#include "app/SystemGame.h"
 #include "assets/AssetServer.h"
 #include "ecs/Camera.h"
 #include "ecs/Hierarchy.h"
@@ -26,7 +27,6 @@
 #include "render/Renderable.h"
 #include "render/Skybox.h"
 #include "render/Texture.h"
-#include "ui/ImGuiPlugin.h"
 
 namespace ailo {
 
@@ -919,16 +919,18 @@ void drawHud(AsteroidsGame& game, const AsteroidsInput& input, const Window& win
 }
 
 void AsteroidsPlugin::build(App& app) {
-    app.addPlugin(ImGuiPlugin {});
-
     // Inserted after the asset storages, so the game's asset references are dropped before them.
     app.insertResource<AsteroidsGame>();
     app.insertResource<AsteroidsInput>();
 
-    app.addSystem(Stage::Startup, setup, "Asteroids::setup");
-    app.addSystem(Stage::Update, handleInput, "Asteroids::handleInput");
-    app.addSystem(Stage::Update, update, "Asteroids::update");
-    app.addSystem(Stage::Update, drawHud, "Asteroids::drawHud");
+    app.insertResourceAs<Game, SystemGame>(SystemGame::Systems {
+        .start = { app.bind(setup, "Asteroids::setup") },
+        .update = {
+            app.bind(handleInput, "Asteroids::handleInput"),
+            app.bind(update, "Asteroids::update"),
+            app.bind(drawHud, "Asteroids::drawHud"),
+        },
+    });
 }
 
 }

@@ -1,12 +1,9 @@
 #pragma once
 
-#include <array>
 #include <concepts>
 #include <cstdint>
 #include <memory>
-#include <span>
 #include <stdexcept>
-#include <string>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
@@ -17,19 +14,6 @@
 #include "World.h"
 
 namespace ailo {
-
-enum class Stage : uint8_t {
-    Startup,     // once, before the first frame
-    First,       // platform events, time
-    PreUpdate,   // input processing
-    Update,      // game / user logic
-    FixedUpdate,
-    PostUpdate,  // animation, transforms
-    Render,
-    Last,        // asset gc, cleanup
-    Shutdown,    // once, after the last frame; runs in REVERSE registration order
-    Count
-};
 
 // Always present in the world. Any system can request exit by taking AppControl&.
 struct AppControl {
@@ -43,9 +27,11 @@ struct Tick {
 
 class App;
 
-// A plugin is any type with `void build(App&)`. It inserts resources and registers systems.
+// A plugin is any type with `void build(App&)`. It inserts resources, among them implementations of the interfaces that
+// an Application calls (e.g. SceneRenderer), and wires them together.
+// Whatever build looks up must already be inserted: a missing required resource throws, a missing optional one stays null.
 // Plugins are plain structs (usually aggregates carrying their settings, e.g. `RenderPlugin { .shadowMapSize = 2048 }`).
-// The App keeps the plugin alive for its whole lifetime, so systems may capture `this`.
+// The App keeps the plugin alive for its whole lifetime, so what it inserts may capture `this`.
 template<typename P>
 concept Plugin = requires(P& plugin, App& app) {
     { plugin.build(app) } -> std::same_as<void>;
@@ -79,16 +65,6 @@ public:
     template<Plugin P>
     bool hasPlugin() const {
         return m_pluginTypes.contains(entt::type_hash<P>::value());
-    }
-
-    // Systems run in registration order within a stage (Shutdown: reverse order).
-    template<typename F>
-    App& addSystem(Stage stage, F&& f, std::string name = {}) {
-        if (m_running) {
-            throw std::logic_error("App::addSystem called while the app is running");
-        }
-        m_stages[std::to_underlying(stage)].push_back(makeSystem(std::forward<F>(f), std::move(name)));
-        return *this;
     }
 
     template<typename T, typename... Args>
@@ -135,17 +111,10 @@ private:
         P plugin;
     };
 
-    // Runs a single frame (First..Last).
-    void update();
-    void runFixedStages();
-    void runStage(Stage stage);
-    void validate(std::span<const Stage> stages) const;
-
-    // Destroyed in reverse order: systems (may capture resources/plugins), then world, then plugins.
+    // The world is destroyed before the plugins, which its resources may refer to.
     std::vector<std::unique_ptr<PluginHolderBase>> m_plugins;
     std::unordered_set<entt::id_type> m_pluginTypes;
     World m_world;
-    std::array<std::vector<System>, std::to_underlying(Stage::Count)> m_stages;
     bool m_running = false;
 };
 

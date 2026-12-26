@@ -8,9 +8,9 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "app/App.h"
+#include "ecs/CameraController.h"
 #include "ecs/Hierarchy.h"
 #include "input/InputSystem.h"
-#include "platform/PlatformPlugin.h"
 
 namespace ailo {
 
@@ -25,7 +25,7 @@ namespace {
 
 enum class DragMode { None, Rotate, Pan, Look };
 
-// Input gathered by the event callbacks since the last update; applied to the orbit cameras in updateCameras.
+// Input gathered by the event callbacks since the last update; applied to the orbit cameras by the controller.
 struct OrbitCameraInput {
     DragMode mode = DragMode::None;
     double lastX = 0.0;
@@ -92,7 +92,7 @@ void subscribeInput(InputSystem& input, const InputCapture& capture, OrbitCamera
     });
 }
 
-// Runs in Update, after ImGui's NewFrame has seen this frame's presses, so InputCapture::mouse tells whether a new
+// Runs in the update, after ImGui's NewFrame has seen this frame's presses, so InputCapture::mouse tells whether a new
 // touch landed on UI. Subscribing to the press event would only see the previous frame's capture, and a finger
 // doesn't hover before it touches.
 void gatherTouches(OrbitCameraInput& state, const InputSystem& input, const InputCapture& capture) {
@@ -186,49 +186,61 @@ void applyInput(OrbitCamera& orbit, const OrbitCameraInput& input) {
         orbit.minDistance, orbit.maxDistance);
 }
 
-void updateCameras(OrbitCameraInput& input, const InputSystem& keys, const InputCapture& capture, const Time& time,
-    Scene& scene, Query<OrbitCamera, TransformComponent, Exclude<Disabled>> cameras) {
-    auto& registry = scene.registry();
-    gatherTouches(input, keys, capture);
+class OrbitCameraController final : public CameraController {
+public:
+    OrbitCameraController(Scene& scene, OrbitCameraInput& input, const InputSystem& keys, const InputCapture& capture)
+        : m_scene(scene), m_input(input), m_keys(keys), m_capture(capture) {}
 
-    const bool flying = input.mode == DragMode::Look;
-    const bool useKeys = !capture.keyboard;
-    const glm::vec3 move = useKeys ? flyDirection(keys) : glm::vec3(0.0f);
-    const bool fast = useKeys && (keys.isKeyPressed(KeyCode::LeftShift) || keys.isKeyPressed(KeyCode::RightShift));
+    void update(float dt) override {
+        gatherTouches(m_input, m_keys, m_capture);
 
-    for (auto&& [entity, orbit, transform] : cameras.each()) {
-        applyInput(orbit, input);
-        if (flying) {
-            applyLook(orbit, input);
+        const bool flying = m_input.mode == DragMode::Look;
+        const bool useKeys = !m_capture.keyboard;
+        const glm::vec3 move = useKeys ? flyDirection(m_keys) : glm::vec3(0.0f);
+        const bool fast = useKeys &&
+            (m_keys.isKeyPressed(KeyCode::LeftShift) || m_keys.isKeyPressed(KeyCode::RightShift));
+
+        for (auto&& [entity, orbit, transform] : m_scene.view<OrbitCamera, TransformComponent>().each()) {
+            applyInput(orbit, m_input);
+            if (flying) {
+                applyLook(orbit, m_input);
+            }
+            if (move != glm::vec3(0.0f)) {
+                applyMove(orbit, move, fast, dt);
+            }
+
+            const glm::vec3 position = orbit.position();
+            hierarchy::setWorld(m_scene.registry(), entity, Transform {
+                .position = position,
+                .rotation = glm::quatLookAt(glm::normalize(orbit.target - position), glm::vec3(0.0f, 1.0f, 0.0f)),
+            });
         }
-        if (move != glm::vec3(0.0f)) {
-            applyMove(orbit, move, fast, time.delta);
-        }
 
-        const glm::vec3 position = orbit.position();
-        hierarchy::setWorld(registry, entity, Transform {
-            .position = position,
-            .rotation = glm::quatLookAt(glm::normalize(orbit.target - position), glm::vec3(0.0f, 1.0f, 0.0f)),
-        });
+        m_input.rotateDelta = glm::vec2(0.0f);
+        m_input.touchRotateDelta = glm::vec2(0.0f);
+        m_input.panDelta = glm::vec2(0.0f);
+        m_input.lookDelta = glm::vec2(0.0f);
+        m_input.scroll = 0.0f;
+        m_input.flyScroll = 0.0f;
+        m_input.pinch = 1.0f;
     }
 
-    input.rotateDelta = glm::vec2(0.0f);
-    input.touchRotateDelta = glm::vec2(0.0f);
-    input.panDelta = glm::vec2(0.0f);
-    input.lookDelta = glm::vec2(0.0f);
-    input.scroll = 0.0f;
-    input.flyScroll = 0.0f;
-    input.pinch = 1.0f;
-}
+private:
+    Scene& m_scene;
+    OrbitCameraInput& m_input;
+    const InputSystem& m_keys;
+    const InputCapture& m_capture;
+};
 
 }
 
 void OrbitCameraPlugin::build(App& app) {
-    auto& input = app.insertResource<OrbitCameraInput>();
+    auto& input = app.resource<InputSystem>();
+    const auto& capture = app.resource<InputCapture>();
+    auto& state = app.insertResource<OrbitCameraInput>();
 
-    subscribeInput(app.resource<InputSystem>(), app.resource<InputCapture>(), input);
-
-    app.addSystem(Stage::Update, updateCameras, "OrbitCameraPlugin::updateCameras");
+    subscribeInput(input, capture, state);
+    app.insertResourceAs<CameraController, OrbitCameraController>(app.world().scene(), state, input, capture);
 }
 
 }

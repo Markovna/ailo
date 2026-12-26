@@ -37,9 +37,8 @@ private:
     std::vector<std::function<void()>> m_surfaceLostListeners;
 };
 
-// Resources: Platform, Window, InputSystem, InputCapture (nothing captured, until a UI plugin writes to it), Time.
-// First:     pumps OS events into InputSystem, updates Time, requests exit when the window closes.
-// PreUpdate: InputSystem::processEvents (updates input state, notifies subscribers).
+// Resources: Platform, Window, InputSystem, InputCapture (nothing captured, until a UI plugin writes to it), Time,
+//            EventLoop (pumps OS events into the InputSystem; can't render while the window is minimized or suspended).
 struct PlatformPlugin {
     WindowDesc window;
 

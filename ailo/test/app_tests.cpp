@@ -1,4 +1,6 @@
 #include "app/App.h"
+#include "app/Application.h"
+#include "app/SystemGame.h"
 #include "ecs/Transform.h"
 #include "Testing.h"
 
@@ -54,6 +56,28 @@ private:
     std::string m_path;
 };
 
+// Runs its systems in order, until one of them requests exit.
+class SystemApplication final : public Application {
+public:
+    struct Systems {
+        SystemList start;
+        SystemList tick;
+        SystemList stop;
+    };
+
+    explicit SystemApplication(Systems systems) : m_systems(std::move(systems)) {}
+
+    void start() override { m_systems.start(); }
+    bool tick() override {
+        m_systems.tick();
+        return true;
+    }
+    void stop() override { m_systems.stop(); }
+
+private:
+    Systems m_systems;
+};
+
 void tickTime(Time& time) { time.elapsed += time.delta; }
 
 void move(Query<Position, Velocity> query, const Time& time) {
@@ -72,28 +96,26 @@ void moveUnfrozen(Query<Position, Velocity, Exclude<Frozen>> query) {
 
 void testQueryExclude() {
     App app;
-    Entity moving {};
-    Entity frozen {};
-    app.addSystem(Stage::Startup, [&](Scene& scene) {
-           moving = scene.addEntity();
-           scene.addComponent<Position>(moving);
-           scene.addComponent<Velocity>(moving, 1.0f);
-           frozen = scene.addEntity();
-           scene.addComponent<Position>(frozen);
-           scene.addComponent<Velocity>(frozen, 1.0f);
-           scene.addComponent<Frozen>(frozen);
-       })
-       .addSystem(Stage::Update, moveUnfrozen)
-       .addSystem(Stage::Update, [&](const Query<Position, Exclude<Frozen>, Exclude<Velocity>>& query, AppControl& control) {
-           CHECK(!query.contains(moving));
-           CHECK(!query.contains(frozen));
-           control.requestExit();
-       });
-    app.run();
-
     auto& scene = app.world().scene();
-    CHECK_EQ(scene.registry().get<Position>(moving).x, 1.0f);
-    CHECK_EQ(scene.registry().get<Position>(frozen).x, 0.0f);
+    const Entity moving = scene.addEntity();
+    scene.addComponent<Position>(moving);
+    scene.addComponent<Velocity>(moving, 1.0f);
+    const Entity frozen = scene.addEntity();
+    scene.addComponent<Position>(frozen);
+    scene.addComponent<Velocity>(frozen, 1.0f);
+    scene.addComponent<Frozen>(frozen);
+    const Entity still = scene.addEntity();
+    scene.addComponent<Position>(still);
+
+    app.bind(moveUnfrozen)();
+    CHECK_EQ(scene.get<Position>(moving).x, 1.0f);
+    CHECK_EQ(scene.get<Position>(frozen).x, 0.0f);
+
+    app.bind([&](const Query<Position, Exclude<Frozen>, Exclude<Velocity>>& query) {
+        CHECK(!query.contains(moving));
+        CHECK(!query.contains(frozen));
+        CHECK(query.contains(still));
+    })();
 }
 
 void testWorldResources() {
@@ -170,81 +192,56 @@ void testInsertResourceAsDestructionOrder() {
     CHECK_EQ(g_log, expected);
 }
 
-void testSystemsAndStages() {
+void testSystems() {
     App app;
     app.insertResource(Time { .delta = 0.016f });
     app.insertResource<Counter>();
 
     std::vector<std::string> order;
-    app.addSystem(Stage::Last, [&order] { order.push_back("Last"); })
-       .addSystem(Stage::First, tickTime)
-       .addSystem(Stage::First, [&order] { order.push_back("First"); })
-       .addSystem(Stage::Update, move)
-       .addSystem(Stage::Update, [&order](Counter& c, AppControl& control) {
-           order.push_back("Update");
-           if (++c.value == 3) control.requestExit();
-       })
-       .addSystem(Stage::Startup, [&order](Scene& scene) {
-           order.push_back("Startup");
-           auto e = scene.addEntity();
-           scene.addComponent<Position>(e);
-           scene.addComponent<Velocity>(e, 10.0f);
-       })
-       .addSystem(Stage::Shutdown, [&order](const Counter* c, Device* optional) {
-           CHECK(c && c->value == 3);
-           CHECK_EQ(optional, nullptr);
-           order.push_back("Shutdown");
-       });
-
+    app.insertResourceAs<Application, SystemApplication>(SystemApplication::Systems {
+        .start = { app.bind([&order](Scene& scene) {
+            order.push_back("start");
+            auto e = scene.addEntity();
+            scene.addComponent<Position>(e);
+            scene.addComponent<Velocity>(e, 10.0f);
+        }) },
+        .tick = {
+            app.bind(tickTime),
+            app.bind(move),
+            app.bind([&order](Counter& c, AppControl& control) {
+                order.push_back("tick");
+                if (++c.value == 3) control.requestExit();
+            }),
+        },
+        .stop = { app.bind([&order](const Counter* c, Device* optional) {
+            CHECK(c && c->value == 3);
+            CHECK_EQ(optional, nullptr);
+            order.push_back("stop");
+        }) },
+    });
     app.run();
 
     CHECK_EQ(app.resource<Counter>().value, 3);
-    const std::vector<std::string> expected {
-        "Startup",
-        "First", "Update", "Last",
-        "First", "Update", "Last",
-        "First", "Update", "Last",
-        "Shutdown"
-    };
-    CHECK_EQ(order, expected);
+    CHECK_EQ(order, (std::vector<std::string> { "start", "tick", "tick", "tick", "stop" }));
 
     auto& time = app.resource<Time>();
+    CHECK_NEAR(time.elapsed, time.delta * 3, 1e-6f);
     for (auto [e, pos] : app.world().scene().view<Position>().each()) {
         CHECK_NEAR(pos.x, 10.0f * time.delta * 3, 1e-4f);
     }
 }
 
-void testStartupCanInsertResources() {
-    App app;
-    int seen = 0;
-    app.addSystem(Stage::Startup, [&app] { app.insertResource<Counter>(42); })
-       .addSystem(Stage::Update, [&seen](Counter& c, AppControl& control) { seen = c.value; control.requestExit(); });
-    app.run();
-    CHECK_EQ(seen, 42);
-}
-
-void testMissingResourceIsReported() {
-    App app;
-    app.addSystem(Stage::Update, [](Counter&, const Time&) {}, "needsStuff");
-
-    std::string message;
-    try { app.run(); } catch (const std::runtime_error& e) { message = e.what(); }
-    CHECK_NE(message.find("needsStuff"), std::string::npos);
-    CHECK_NE(message.find("Counter"), std::string::npos);   // first missing param only
-    CHECK_EQ(message.find("Time"), std::string::npos);
-}
-
 struct CounterPlugin {
     int start = 0;
-    int builds = 0;
 
     void build(App& app) {
-        builds++;
         app.insertResource<Counter>(start);
         // Plugins are kept alive by the App, so capturing `this` is safe.
-        app.addSystem(Stage::Update, [this](Counter& c, AppControl& control) {
-            c.value += 1;
-            if (c.value >= start + 2) control.requestExit();
+        app.insertResourceAs<Application, SystemApplication>(SystemApplication::Systems {
+            .tick = { app.bind([this](Counter& c, AppControl& control) {
+                c.value += 1;
+                if (c.value >= start + 1002) control.requestExit();
+            }) },
         });
     }
 };
@@ -252,7 +249,7 @@ struct CounterPlugin {
 struct DependentPlugin {
     void build(App& app) {
         app.addPlugin(CounterPlugin { .start = 100 });   // dependency; ignored if already added
-        app.addSystem(Stage::Last, [](Counter& c) { c.value += 1000; });
+        app.resource<Counter>().value += 1000;
     }
 };
 
@@ -264,21 +261,24 @@ void testPlugins() {
 
     CHECK(app.hasPlugin<CounterPlugin>());
     CHECK(app.hasPlugin<DependentPlugin>());
+    CHECK_EQ(app.resource<Counter>().value, 1010);
 
     app.run();
-    // frame 1: 10 → 11 → 1011; frame 2: 1012 ≥ 12 → exit, then Last → 2012
-    CHECK_EQ(app.resource<Counter>().value, 2012);
+    CHECK_EQ(app.resource<Counter>().value, 1012);
 }
 
-void testCannotAddSystemsWhileRunning() {
+void testCannotAddPluginsWhileRunning() {
     App app;
     bool threw = false;
-    app.addSystem(Stage::Startup, [&app, &threw] {
-        try { app.addSystem(Stage::Update, [] {}); } catch (const std::logic_error&) { threw = true; }
+    app.insertResourceAs<Application, SystemApplication>(SystemApplication::Systems {
+        .start = { app.bind([&app, &threw](AppControl& control) {
+            try { app.addPlugin(DependentPlugin {}); } catch (const std::logic_error&) { threw = true; }
+            control.requestExit();
+        }) },
     });
-    app.addSystem(Stage::First, [](AppControl& c) { c.requestExit(); });
     app.run();
     CHECK(threw);
+    CHECK(!app.hasPlugin<DependentPlugin>());
 }
 
 void testAppTeardownOrder() {
@@ -287,78 +287,13 @@ void testAppTeardownOrder() {
         App app;
         auto& device = app.insertResource<Device>("gpu");
         app.insertResource<Renderer>(device);
-        app.addSystem(Stage::First, [](AppControl& c) { c.requestExit(); });
+        app.insertResourceAs<Application, SystemApplication>(SystemApplication::Systems {
+            .tick = { app.bind([](AppControl& control) { control.requestExit(); }) },
+        });
         app.run();
     }
     const std::vector<std::string> expected { "Device()", "Renderer()", "~Renderer()", "~Device()" };
     CHECK_EQ(g_log, expected);
-}
-
-void testShutdownRunsInReverseOrder() {
-    std::vector<std::string> order;
-    App app;
-    app.addSystem(Stage::Shutdown, [&order] { order.push_back("first registered"); })
-       .addSystem(Stage::Shutdown, [&order] { order.push_back("second registered"); })
-       .addSystem(Stage::First, [](AppControl& c) { c.requestExit(); });
-    app.run();
-    const std::vector<std::string> expected { "second registered", "first registered" };
-    CHECK_EQ(order, expected);
-}
-
-void testFixedUpdate() {
-    App app;
-    auto& fixed = app.resource<FixedTime>();
-    fixed.step = 0.25f;
-    fixed.maxDelta = 1.0f;
-
-    const std::array deltas { 0.625f, 0.125f, 0.25f, 10.0f };
-    std::vector<std::string> order;
-    std::vector<int> stepsPerFrame;
-    std::vector<float> alphas;
-    int frame = 0;
-
-    app.addSystem(Stage::First, [&](FixedTime& f) {
-           f.accumulate(deltas[frame]);
-           stepsPerFrame.push_back(0);
-       })
-       .addSystem(Stage::Update, [&order] { order.push_back("Update"); })
-       .addSystem(Stage::FixedUpdate, [&](const FixedTime& f) {
-           order.push_back("Fixed");
-           stepsPerFrame.back()++;
-           CHECK(f.alpha >= 0.0f && f.alpha < 1.0f);
-       })
-       .addSystem(Stage::PostUpdate, [&order] { order.push_back("PostUpdate"); })
-       .addSystem(Stage::Last, [&](const FixedTime& f, AppControl& control) {
-           alphas.push_back(f.alpha);
-           if (++frame == static_cast<int>(deltas.size())) control.requestExit();
-       });
-    app.run();
-
-    // 0.625 → 2 steps (0.125 left); +0.125 → 1 step; +0.25 → 1 step; 10 clamped to 1 → 4 steps.
-    CHECK((stepsPerFrame == std::vector { 2, 1, 1, 4 }));
-    CHECK((alphas == std::vector { 0.5f, 0.0f, 0.0f, 0.0f }));
-    CHECK_EQ(fixed.tick, 8);
-    CHECK_EQ(fixed.elapsed, 2.0f);
-
-    const std::vector<std::string> firstFrames {
-        "Update", "Fixed", "Fixed", "PostUpdate",
-        "Update", "Fixed", "PostUpdate",
-    };
-    REQUIRE(order.size() >= firstFrames.size());
-    CHECK(std::equal(firstFrames.begin(), firstFrames.end(), order.begin()));
-}
-
-void testFixedUpdateCanRunZeroTimes() {
-    App app;
-    auto& fixed = app.resource<FixedTime>();
-    fixed.step = 0.5f;
-    int steps = 0;
-    app.addSystem(Stage::First, [](FixedTime& f) { f.accumulate(0.25f); })
-       .addSystem(Stage::FixedUpdate, [&steps] { steps++; })
-       .addSystem(Stage::Last, [](AppControl& control) { control.requestExit(); });
-    app.run();
-    CHECK_EQ(steps, 0);
-    CHECK_EQ(fixed.alpha, 0.5f);
 }
 
 void testForEachStep() {
@@ -383,6 +318,14 @@ void testForEachStep() {
     fixed.accumulate(0.0625f);
     fixed.forEachStep([] { CHECK(false && "less than a step has elapsed"); });
     CHECK_EQ(fixed.tick, 2);
+    CHECK_EQ(fixed.alpha, 0.75f);
+
+    // Clamped to maxDelta: 4 steps instead of 40.
+    fixed.accumulate(10.0f);
+    int steps = 0;
+    fixed.forEachStep([&steps] { steps++; });
+    CHECK_EQ(steps, 4);
+    CHECK_EQ(fixed.tick, 6);
     CHECK_EQ(fixed.alpha, 0.75f);
 
     fixed.step = 0.0f;
@@ -422,52 +365,6 @@ std::vector<int> g_localCounts;
 void countFrames(Local<int> count, AppControl& control) {
     g_localCounts.push_back(++*count);
     if (*count == 3) control.requestExit();
-}
-
-void testLocalPersistsAcrossRuns() {
-    g_localCounts.clear();
-    App app;
-    app.addSystem(Stage::Update, countFrames);
-    app.run();
-    CHECK((g_localCounts == std::vector { 1, 2, 3 }));
-}
-
-void testLocalIsPerSystemInstance() {
-    g_localCounts.clear();
-    App app;
-    app.addSystem(Stage::Update, countFrames)
-       .addSystem(Stage::Update, countFrames);
-    app.run();
-    // Each instance counts on its own; both reach 3 in the third frame.
-    CHECK((g_localCounts == std::vector { 1, 1, 2, 2, 3, 3 }));
-}
-
-void testMultipleLocalsOfSameType() {
-    App app;
-    int lastA = 0;
-    int lastB = 0;
-    app.addSystem(Stage::Update, [&](Local<int> a, const Local<int>& b, AppControl& control) {
-        *a += 1;
-        *b += 10;
-        lastA = *a;
-        lastB = *b;
-        if (*a == 2) control.requestExit();
-    });
-    app.run();
-    CHECK_EQ(lastA, 2);
-    CHECK_EQ(lastB, 20);
-}
-
-void testLocalMoveOnly() {
-    App app;
-    int seen = 0;
-    app.addSystem(Stage::Update, [&](Local<std::unique_ptr<int>> ptr, AppControl& control) {
-        if (!*ptr) *ptr = std::make_unique<int>(0);
-        seen = ++**ptr;
-        if (seen == 2) control.requestExit();
-    });
-    app.run();
-    CHECK_EQ(seen, 2);
 }
 
 void testBindInjectsResources() {
@@ -605,6 +502,128 @@ void testSystemList() {
     CHECK_EQ(order, expected);
 }
 
+void testSystemGame() {
+    App app;
+    std::vector<std::string> calls;
+    auto record = [&](std::string name) { return app.bind([&calls, name] { calls.push_back(name); }); };
+    auto& game = app.insertResourceAs<Game, SystemGame>(SystemGame::Systems {
+        .start = { record("start") },
+        .update = { record("update 1"), record("update 2") },
+        .fixedUpdate = { record("fixedUpdate") },
+        .lateUpdate = { record("lateUpdate") },
+        .stop = { record("stop") },
+    });
+    CHECK_EQ(&app.resource<Game>(), &game);
+
+    auto callsOf = [&calls](auto&& run) {
+        calls.clear();
+        run();
+        return calls;
+    };
+    CHECK_EQ(callsOf([&] { game.start(); }), std::vector<std::string> { "start" });
+    CHECK_EQ(callsOf([&] { game.update(0.0f); }), (std::vector<std::string> { "update 1", "update 2" }));
+    CHECK_EQ(callsOf([&] { game.fixedUpdate(0.0f); }), std::vector<std::string> { "fixedUpdate" });
+    CHECK_EQ(callsOf([&] { game.lateUpdate(0.0f); }), std::vector<std::string> { "lateUpdate" });
+    CHECK_EQ(callsOf([&] { game.stop(); }), std::vector<std::string> { "stop" });
+}
+
+// Ends by returning false from the last tick.
+struct CountedApplication final : Application {
+    CountedApplication(const Tick& current, int ticks) : current(current), ticks(ticks) {}
+
+    void start() override { calls.push_back("start"); }
+    bool tick() override {
+        calls.push_back("tick " + std::to_string(current.current));
+        return --ticks > 0;
+    }
+    void stop() override { calls.push_back("stop"); }
+
+    const Tick& current;
+    int ticks;
+    std::vector<std::string> calls;
+};
+
+void testRunNeedsApplication() {
+    App app;
+    CHECK_THROWS(app.run());
+
+    app.addPlugin(CounterPlugin {});
+    CHECK(app.hasPlugin<CounterPlugin>());
+}
+
+void testRunCallsApplication() {
+    App app;
+    const auto& tick = app.resource<Tick>();
+    auto& application = app.insertResourceAs<Application, CountedApplication>(tick, 3);
+    app.run();
+    CHECK_EQ(application.calls, (std::vector<std::string> { "start", "tick 0", "tick 1", "tick 2", "stop" }));
+    // The tick that ended the app isn't counted.
+    CHECK_EQ(tick.current, 2);
+}
+
+void testExitFinishesTheTick() {
+    App app;
+    std::vector<std::string> order;
+    app.insertResourceAs<Application, SystemApplication>(SystemApplication::Systems {
+        .tick = {
+            app.bind([&order](AppControl& control) {
+                order.push_back("exit");
+                control.requestExit();
+            }),
+            app.bind([&order] { order.push_back("rest of the tick"); }),
+        },
+        .stop = { app.bind([&order] { order.push_back("stop"); }) },
+    });
+    app.run();
+    CHECK_EQ(order, (std::vector<std::string> { "exit", "rest of the tick", "stop" }));
+    CHECK_EQ(app.resource<Tick>().current, 1);
+}
+
+void testExitInStartRunsNoTick() {
+    App app;
+    std::vector<std::string> order;
+    app.insertResourceAs<Application, SystemApplication>(SystemApplication::Systems {
+        .start = { app.bind([&order](AppControl& control) {
+            order.push_back("start");
+            control.requestExit();
+        }) },
+        .tick = { app.bind([&order] { order.push_back("tick"); }) },
+        .stop = { app.bind([&order] { order.push_back("stop"); }) },
+    });
+    app.run();
+    CHECK_EQ(order, (std::vector<std::string> { "start", "stop" }));
+    CHECK_EQ(app.resource<Tick>().current, 0);
+}
+
+void testStopIsSkippedOnException() {
+    App app;
+    bool stopped = false;
+    app.insertResourceAs<Application, SystemApplication>(SystemApplication::Systems {
+        .tick = { app.bind([] { throw std::runtime_error("tick failed"); }) },
+        .stop = { app.bind([&stopped] { stopped = true; }) },
+    });
+    CHECK_THROWS(app.run());
+    CHECK(!stopped);
+}
+
+struct DeviceApplication final : Application {
+    explicit DeviceApplication(Device& device) : device(device) { g_log.push_back("Application()"); }
+    ~DeviceApplication() override { g_log.push_back("~Application() of " + device.name); }
+    bool tick() override { return false; }
+    Device& device;
+};
+
+void testApplicationIsDestroyedBeforeItsResources() {
+    g_log.clear();
+    {
+        App app;
+        app.insertResourceAs<Application, DeviceApplication>(app.insertResource<Device>("gpu"));
+        app.run();
+    }
+    const std::vector<std::string> expected { "Device()", "Application()", "~Application() of gpu", "~Device()" };
+    CHECK_EQ(g_log, expected);
+}
+
 }
 
 void runAppTests() {
@@ -612,22 +631,13 @@ void runAppTests() {
     ailo::test::run("app/testDestructionOrder", testDestructionOrder);
     ailo::test::run("app/testInsertResourceAs", testInsertResourceAs);
     ailo::test::run("app/testInsertResourceAsDestructionOrder", testInsertResourceAsDestructionOrder);
-    ailo::test::run("app/testSystemsAndStages", testSystemsAndStages);
-    ailo::test::run("app/testStartupCanInsertResources", testStartupCanInsertResources);
-    ailo::test::run("app/testMissingResourceIsReported", testMissingResourceIsReported);
+    ailo::test::run("app/testSystems", testSystems);
     ailo::test::run("app/testPlugins", testPlugins);
-    ailo::test::run("app/testCannotAddSystemsWhileRunning", testCannotAddSystemsWhileRunning);
+    ailo::test::run("app/testCannotAddPluginsWhileRunning", testCannotAddPluginsWhileRunning);
     ailo::test::run("app/testAppTeardownOrder", testAppTeardownOrder);
-    ailo::test::run("app/testShutdownRunsInReverseOrder", testShutdownRunsInReverseOrder);
-    ailo::test::run("app/testFixedUpdate", testFixedUpdate);
-    ailo::test::run("app/testFixedUpdateCanRunZeroTimes", testFixedUpdateCanRunZeroTimes);
     ailo::test::run("app/testForEachStep", testForEachStep);
     ailo::test::run("app/testAdvanceTime", testAdvanceTime);
     ailo::test::run("app/testQueryExclude", testQueryExclude);
-    ailo::test::run("app/testLocalPersistsAcrossRuns", testLocalPersistsAcrossRuns);
-    ailo::test::run("app/testLocalIsPerSystemInstance", testLocalIsPerSystemInstance);
-    ailo::test::run("app/testMultipleLocalsOfSameType", testMultipleLocalsOfSameType);
-    ailo::test::run("app/testLocalMoveOnly", testLocalMoveOnly);
     ailo::test::run("app/testBindInjectsResources", testBindInjectsResources);
     ailo::test::run("app/testBindReportsMissingResource", testBindReportsMissingResource);
     ailo::test::run("app/testBindOptionalResource", testBindOptionalResource);
@@ -636,4 +646,11 @@ void runAppTests() {
     ailo::test::run("app/testBindMultipleLocalsOfSameType", testBindMultipleLocalsOfSameType);
     ailo::test::run("app/testBindMoveOnly", testBindMoveOnly);
     ailo::test::run("app/testSystemList", testSystemList);
+    ailo::test::run("app/testSystemGame", testSystemGame);
+    ailo::test::run("app/testRunNeedsApplication", testRunNeedsApplication);
+    ailo::test::run("app/testRunCallsApplication", testRunCallsApplication);
+    ailo::test::run("app/testExitFinishesTheTick", testExitFinishesTheTick);
+    ailo::test::run("app/testExitInStartRunsNoTick", testExitInStartRunsNoTick);
+    ailo::test::run("app/testStopIsSkippedOnException", testStopIsSkippedOnException);
+    ailo::test::run("app/testApplicationIsDestroyedBeforeItsResources", testApplicationIsDestroyedBeforeItsResources);
 }

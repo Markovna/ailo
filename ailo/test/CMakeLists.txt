@@ -2,6 +2,7 @@
 add_executable(ailo_tests
         main.cpp
         app_tests.cpp
+        default_application_tests.cpp
         asset_server_tests.cpp
         embedded_asset_tests.cpp
         texture_tests.cpp

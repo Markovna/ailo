@@ -19,7 +19,11 @@
 #include <optional>
 
 #include "app/App.h"
+#include "app/DefaultApplication.h"
+#include "app/SystemGame.h"
 #include "ecs/Hierarchy.h"
+#include "platform/EventLoop.h"
+#include "render/SceneRenderer.h"
 
 using namespace ailo;
 
@@ -158,9 +162,40 @@ void testGravity() {
     bodies.DestroyBody(sphere);
 }
 
-// The plugin steps once per FixedUpdate, with FixedTime::step as dt.
+// Stands in for the plugins that need a window, with a clock that advances by frameDelta on every frame.
+struct HeadlessPlugin {
+    double frameDelta = kStep;
+
+    void build(App& app) {
+        app.insertResource<Time>();
+        app.insertResourceAs<EventLoop, Events>(frameDelta);
+        app.insertResourceAs<SceneRenderer, NullRenderer>();
+    }
+
+private:
+    struct Events final : EventLoop {
+        explicit Events(double frameDelta) : frameDelta(frameDelta) {}
+
+        void pump() override { time += frameDelta; }
+        void wait() override {}
+        void processInput() override {}
+        bool canRender() const override { return true; }
+        bool shouldClose() const override { return false; }
+        double now() const override { return time; }
+
+        double frameDelta;
+        double time = 0.0;
+    };
+
+    struct NullRenderer final : SceneRenderer {
+        void render() override {}
+    };
+};
+
+// The plugin steps once per fixed step, with FixedTime::step as dt.
 void testPluginStepsOncePerFixedTick() {
     App app;
+    app.addPlugin(HeadlessPlugin { 2.25 * kStep });
     app.addPlugin(PhysicsPlugin {});
 
     JPH::BodyID sphere;
@@ -168,16 +203,18 @@ void testPluginStepsOncePerFixedTick() {
     int frame = 0;
     glm::vec3 velocity {};
 
-    app.addSystem(Stage::Startup, [&](PhysicsWorld& world, FixedTime& fixed) {
-           fixed.step = kStep;
-           sphere = addSphere(world.bodiesNoLock(), { 0.0f, 100.0f, 0.0f }, 0.5f, false);
-       })
-       .addSystem(Stage::First, [](FixedTime& fixed) { fixed.accumulate(2.25f * kStep); })
-       .addSystem(Stage::FixedUpdate, [&] { fixedTicks++; })
-       .addSystem(Stage::Last, [&](PhysicsWorld& world, AppControl& control) {
-           velocity = physics::toGlm(world.bodiesNoLock().GetLinearVelocity(sphere));
-           if (++frame == 2) control.requestExit();
-       });
+    app.insertResourceAs<Game, SystemGame>(SystemGame::Systems {
+        .start = { app.bind([&](PhysicsWorld& world, FixedTime& fixed) {
+            fixed.step = kStep;
+            sphere = addSphere(world.bodiesNoLock(), { 0.0f, 100.0f, 0.0f }, 0.5f, false);
+        }) },
+        .fixedUpdate = { app.bind([&] { fixedTicks++; }) },
+        .lateUpdate = { app.bind([&](PhysicsWorld& world, AppControl& control) {
+            velocity = physics::toGlm(world.bodiesNoLock().GetLinearVelocity(sphere));
+            if (++frame == 2) control.requestExit();
+        }) },
+    });
+    app.addPlugin(DefaultApplicationPlugin {});
     app.run();
 
     // 2 frames x 2.25 steps: 2 steps per frame, 0.5 steps left over.
@@ -479,27 +516,30 @@ void testLockRotation() {
 // Through the real plugin: bodies are created, simulated and written back as the App runs.
 void testPluginSimulatesEntities() {
     App app;
+    app.addPlugin(HeadlessPlugin { 1.5 * kStep });
     app.addPlugin(PhysicsPlugin {});
 
     entt::entity box = entt::null;
     int frames = 0;
-    app.addSystem(Stage::Startup, [&](Scene& scene) {
-           const entt::entity floor = scene.addEntity();
-           scene.addComponent<TransformComponent>(floor, Transform { .position = { 0.0f, -0.5f, 0.0f } });
-           scene.addComponent<RigidBody>(floor, RigidBody { .motionType = MotionType::Static });
-           scene.addComponent<Collider>(floor, Collider { .shape = BoxShape { .halfExtents = { 50.0f, 0.5f, 50.0f } } });
+    app.insertResourceAs<Game, SystemGame>(SystemGame::Systems {
+        .start = { app.bind([&](Scene& scene) {
+            const entt::entity floor = scene.addEntity();
+            scene.addComponent<TransformComponent>(floor, Transform { .position = { 0.0f, -0.5f, 0.0f } });
+            scene.addComponent<RigidBody>(floor, RigidBody { .motionType = MotionType::Static });
+            scene.addComponent<Collider>(floor, Collider { .shape = BoxShape { .halfExtents = { 50.0f, 0.5f, 50.0f } } });
 
-           box = scene.addEntity();
-           scene.addComponent<TransformComponent>(box, Transform { .position = { 0.0f, 3.0f, 0.0f } });
-           scene.addComponent<RigidBody>(box);
-           scene.addComponent<Collider>(box);
-       })
-       .addSystem(Stage::First, [](FixedTime& fixed) { fixed.accumulate(kStep * 1.5f); })
-       .addSystem(Stage::Last, [&](Scene& scene, PhysicsWorld& physics, AppControl& control) {
-           const auto* body = scene.tryGet<PhysicsBody>(box);
-           const bool asleep = body && !physics.bodiesNoLock().IsActive(body->id);
-           if (asleep || ++frames == 1000) control.requestExit();
-       });
+            box = scene.addEntity();
+            scene.addComponent<TransformComponent>(box, Transform { .position = { 0.0f, 3.0f, 0.0f } });
+            scene.addComponent<RigidBody>(box);
+            scene.addComponent<Collider>(box);
+        }) },
+        .lateUpdate = { app.bind([&](Scene& scene, PhysicsWorld& physics, AppControl& control) {
+            const auto* body = scene.tryGet<PhysicsBody>(box);
+            const bool asleep = body && !physics.bodiesNoLock().IsActive(body->id);
+            if (asleep || ++frames == 1000) control.requestExit();
+        }) },
+    });
+    app.addPlugin(DefaultApplicationPlugin {});
     app.run();
 
     CHECK(frames < 1000 && "box never came to rest");

@@ -20,7 +20,7 @@ enum class MotionType {
 };
 
 // Makes an entity a physics body (together with Collider and TransformComponent).
-// The body is created on the next FixedUpdate. Changing a field afterwards only takes effect when the change is
+// The body is created on the next fixed step. Changing a field afterwards only takes effect when the change is
 // signaled with registry.patch/replace, which rebuilds the body (velocities are lost).
 struct RigidBody {
     MotionType motionType = MotionType::Dynamic;
