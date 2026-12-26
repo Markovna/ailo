@@ -4,7 +4,6 @@
 #include "Simulation.h"
 #include "Time.h"
 #include "ecs/AnimationSystem.h"
-#include "ecs/CameraController.h"
 #include "physics/PhysicsSimulation.h"
 #include "platform/EventLoop.h"
 #include "render/SceneRenderer.h"
@@ -16,11 +15,10 @@ namespace ailo {
 DefaultApplication::DefaultApplication(EventLoop& events, SceneRenderer& renderer, Simulation& simulation,
                                        Time& time, FixedTime& fixed,
                                        PhysicsSimulation* physics, AnimationSystem* animation,
-                                       CameraController* camera, UiLayer* ui)
+                                       UiLayer* ui)
     : m_events(events), m_renderer(renderer), m_simulation(simulation),
       m_time(time), m_fixed(fixed),
-      m_physics(physics), m_animation(animation),
-      m_camera(camera), m_ui(ui) {}
+      m_physics(physics), m_animation(animation), m_ui(ui) {}
 
 void DefaultApplication::start() {
     m_simulation.run(Stage::Startup);
@@ -40,7 +38,6 @@ bool DefaultApplication::tick() {
 
     m_events.processInput();
     if (m_ui) m_ui->beginFrame(m_time.realDelta);
-    if (m_camera) m_camera->update(m_time.delta);
     m_simulation.run(Stage::Update);
 
     m_fixed.forEachStep([&] {
@@ -65,8 +62,7 @@ void DefaultApplicationPlugin::build(App& app) {
     app.insertResourceAs<Application, DefaultApplication>(
         app.resource<EventLoop>(), app.resource<SceneRenderer>(), app.resource<Simulation>(),
         app.resource<Time>(), app.resource<FixedTime>(),
-        app.tryResource<PhysicsSimulation>(), app.tryResource<AnimationSystem>(),
-        app.tryResource<CameraController>(), app.tryResource<UiLayer>());
+        app.tryResource<PhysicsSimulation>(), app.tryResource<AnimationSystem>(), app.tryResource<UiLayer>());
 }
 
 }

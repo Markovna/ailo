@@ -138,7 +138,6 @@ add_library(ailo STATIC
     ecs/Lights.h
     ecs/Camera.cpp
     ecs/Camera.h
-    ecs/CameraController.h
     render/Renderable.cpp
     render/Renderable.h
     render/Skin.h

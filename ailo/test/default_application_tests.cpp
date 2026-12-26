@@ -2,7 +2,6 @@
 #include "app/DefaultApplication.h"
 #include "app/Simulation.h"
 #include "ecs/AnimationSystem.h"
-#include "ecs/CameraController.h"
 #include "physics/PhysicsSimulation.h"
 #include "platform/EventLoop.h"
 #include "render/SceneRenderer.h"
@@ -71,18 +70,6 @@ struct FakeAnimation final : AnimationSystem {
     float updateDt = -1.0f;
 };
 
-struct FakeCamera final : CameraController {
-    explicit FakeCamera(Log& log) : log(log) {}
-
-    void update(float dt) override {
-        log.push_back("camera.update");
-        updateDt = dt;
-    }
-
-    Log& log;
-    float updateDt = -1.0f;
-};
-
 struct FakeUi final : UiLayer {
     explicit FakeUi(Log& log) : log(log) {}
 
@@ -121,7 +108,6 @@ struct Fixture {
     FakeEventLoop events { log };
     FakePhysics physics { log };
     FakeAnimation animation { log };
-    FakeCamera camera { log };
     FakeUi ui { log };
     FakeRenderer renderer { log };
     World world;
@@ -130,7 +116,7 @@ struct Fixture {
     FixedTime fixed { .step = 0.25f, .maxDelta = 1.0f };
 
     DefaultApplication application() {
-        return DefaultApplication(events, renderer, simulation, time, fixed, &physics, &animation, &camera, &ui);
+        return DefaultApplication(events, renderer, simulation, time, fixed, &physics, &animation, &ui);
     }
 
     // Returns the calls of a tick that starts dt seconds after the previous one.
@@ -143,7 +129,7 @@ struct Fixture {
 };
 
 Log fullFrame(int fixedSteps) {
-    Log calls { "events.pump", "events.processInput", "ui.beginFrame", "camera.update", "Update" };
+    Log calls { "events.pump", "events.processInput", "ui.beginFrame", "Update" };
     for (int i = 0; i < fixedSteps; i++) {
         calls.insert(calls.end(), { "physics.step", "FixedUpdate" });
     }
@@ -180,18 +166,17 @@ void testStartAndStop() {
 }
 
 void testOptionalInterfaces() {
-    auto frame = [](bool physics, bool animation, bool camera, bool ui) {
+    auto frame = [](bool physics, bool animation, bool ui) {
         Fixture f;
         DefaultApplication application(f.events, f.renderer, f.simulation, f.time, f.fixed,
                                        physics ? &f.physics : nullptr, animation ? &f.animation : nullptr,
-                                       camera ? &f.camera : nullptr, ui ? &f.ui : nullptr);
+                                       ui ? &f.ui : nullptr);
         return f.tick(application, 0.25);
     };
-    CHECK_EQ(frame(false, true, true, true), fullFrameWithout(1, { "physics." }));
-    CHECK_EQ(frame(true, false, true, true), fullFrameWithout(1, { "animation." }));
-    CHECK_EQ(frame(true, true, false, true), fullFrameWithout(1, { "camera." }));
-    CHECK_EQ(frame(true, true, true, false), fullFrameWithout(1, { "ui." }));
-    CHECK_EQ(frame(false, false, false, false), fullFrameWithout(1, { "physics.", "animation.", "camera.", "ui." }));
+    CHECK_EQ(frame(false, true, true), fullFrameWithout(1, { "physics." }));
+    CHECK_EQ(frame(true, false, true), fullFrameWithout(1, { "animation." }));
+    CHECK_EQ(frame(true, true, false), fullFrameWithout(1, { "ui." }));
+    CHECK_EQ(frame(false, false, false), fullFrameWithout(1, { "physics.", "animation.", "ui." }));
 }
 
 void testWaitsUntilItCanRender() {
@@ -240,7 +225,6 @@ void testDeltas() {
     f.time.speed = 0.5f;
     f.tick(application, 0.75);
     CHECK_EQ(f.ui.frameDt, 0.75f);
-    CHECK_EQ(f.camera.updateDt, 0.375f);
     CHECK_EQ(deltaInUpdate, 0.375f);
     CHECK_EQ(f.physics.stepDt, 0.25f);
     CHECK_EQ(f.animation.updateDt, 0.375f);
@@ -249,7 +233,6 @@ void testDeltas() {
     f.time.paused = true;
     CHECK_EQ(f.tick(application, 0.5), fullFrame(0));
     CHECK_EQ(f.ui.frameDt, 0.5f);
-    CHECK_EQ(f.camera.updateDt, 0.0f);
     CHECK_EQ(deltaInUpdate, 0.0f);
     CHECK_EQ(f.animation.updateDt, 0.0f);
     CHECK_EQ(f.physics.alpha, 0.5f);
@@ -292,7 +275,6 @@ void testPluginWiresOptionalInterfaces() {
     app.insertResourceAs<SceneRenderer, FakeRenderer>(log);
     app.insertResourceAs<PhysicsSimulation, FakePhysics>(log);
     app.insertResourceAs<AnimationSystem, FakeAnimation>(log);
-    app.insertResourceAs<CameraController, FakeCamera>(log);
     app.insertResourceAs<UiLayer, FakeUi>(log);
     app.resource<FixedTime>().step = 0.125f;
     app.addPlugin(DefaultApplicationPlugin {});
