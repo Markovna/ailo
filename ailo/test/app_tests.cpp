@@ -199,19 +199,19 @@ void testSystems() {
 
     std::vector<std::string> order;
     insertSystemApplication(app)
-        .addSystem(Stage::Startup, [&order](Scene& scene) {
+        .addSystem(app.world(), Stage::Startup, [&order](Scene& scene) {
             order.push_back("start");
             auto e = scene.addEntity();
             scene.addComponent<Position>(e);
             scene.addComponent<Velocity>(e, 10.0f);
         })
-        .addSystem(Stage::Update, tickTime)
-        .addSystem(Stage::Update, move)
-        .addSystem(Stage::Update, [&order](Counter& c, AppControl& control) {
+        .addSystem(app.world(), Stage::Update, tickTime)
+        .addSystem(app.world(), Stage::Update, move)
+        .addSystem(app.world(), Stage::Update, [&order](Counter& c, AppControl& control) {
             order.push_back("tick");
             if (++c.value == 3) control.requestExit();
         })
-        .addSystem(Stage::Shutdown, [&order](const Counter* c, Device* optional) {
+        .addSystem(app.world(), Stage::Shutdown, [&order](const Counter* c, Device* optional) {
             CHECK(c && c->value == 3);
             CHECK_EQ(optional, nullptr);
             order.push_back("stop");
@@ -234,7 +234,7 @@ struct CounterPlugin {
     void build(App& app) {
         app.insertResource<Counter>(start);
         // Plugins are kept alive by the App, so capturing `this` is safe.
-        insertSystemApplication(app).addSystem(Stage::Update, [this](Counter& c, AppControl& control) {
+        insertSystemApplication(app).addSystem(app.world(), Stage::Update, [this](Counter& c, AppControl& control) {
             c.value += 1;
             if (c.value >= start + 1002) control.requestExit();
         });
@@ -265,7 +265,7 @@ void testPlugins() {
 void testCannotAddPluginsWhileRunning() {
     App app;
     bool threw = false;
-    insertSystemApplication(app).addSystem(Stage::Startup, [&app, &threw](AppControl& control) {
+    insertSystemApplication(app).addSystem(app.world(), Stage::Startup, [&app, &threw](AppControl& control) {
         try { app.addPlugin(DependentPlugin {}); } catch (const std::logic_error&) { threw = true; }
         control.requestExit();
     });
@@ -280,7 +280,8 @@ void testAppTeardownOrder() {
         App app;
         auto& device = app.insertResource<Device>("gpu");
         app.insertResource<Renderer>(device);
-        insertSystemApplication(app).addSystem(Stage::Update, [](AppControl& control) { control.requestExit(); });
+        insertSystemApplication(app)
+            .addSystem(app.world(), Stage::Update, [](AppControl& control) { control.requestExit(); });
         app.run();
     }
     const std::vector<std::string> expected { "Device()", "Renderer()", "~Renderer()", "~Device()" };
@@ -474,7 +475,7 @@ void testStageOrder() {
     // Two plugins, each adding systems to the same stages.
     for (const char plugin : { 'a', 'b' }) {
         for (const Stage stage : { Stage::Startup, Stage::Update, Stage::LateUpdate, Stage::Shutdown }) {
-            simulation.addSystem(stage, [&calls, plugin] { calls += plugin; });
+            simulation.addSystem(app.world(), stage, [&calls, plugin] { calls += plugin; });
         }
     }
     CHECK_EQ(calls, "");
@@ -496,7 +497,7 @@ void testAddSystemReportsMissingResource() {
     App app;
     std::string message;
     try {
-        app.resource<Simulation>().addSystem(Stage::Update, [](Counter&) {}, "needsCounter");
+        app.resource<Simulation>().addSystem(app.world(), Stage::Update, [](Counter&) {}, "needsCounter");
     } catch (const std::runtime_error& e) {
         message = e.what();
     }
@@ -508,14 +509,14 @@ void testCannotAddSystemsWhileAStageRuns() {
     App app;
     auto& simulation = app.resource<Simulation>();
     int calls = 0;
-    simulation.addSystem(Stage::Startup, [](Simulation& simulation) {
-        simulation.addSystem(Stage::Update, [] {});
+    simulation.addSystem(app.world(), Stage::Startup, [&app](Simulation& simulation) {
+        simulation.addSystem(app.world(), Stage::Update, [] {});
     });
-    simulation.addSystem(Stage::Update, [&calls] { calls++; });
+    simulation.addSystem(app.world(), Stage::Update, [&calls] { calls++; });
     CHECK_THROWS(simulation.run(Stage::Startup));
 
     // The exception ended the stage.
-    simulation.addSystem(Stage::Update, [&calls] { calls++; });
+    simulation.addSystem(app.world(), Stage::Update, [&calls] { calls++; });
     simulation.run(Stage::Update);
     CHECK_EQ(calls, 2);
 }
@@ -525,7 +526,8 @@ void testSystemsAreDestroyedBeforeResources() {
     {
         App app;
         auto& device = app.insertResource<Device>("gpu");
-        app.resource<Simulation>().addSystem(Stage::Update, [state = std::make_unique<Renderer>(device)] {});
+        app.resource<Simulation>()
+            .addSystem(app.world(), Stage::Update, [state = std::make_unique<Renderer>(device)] {});
     }
     const std::vector<std::string> expected { "Device()", "Renderer()", "~Renderer()", "~Device()" };
     CHECK_EQ(g_log, expected);
@@ -569,12 +571,12 @@ void testExitFinishesTheTick() {
     App app;
     std::vector<std::string> order;
     insertSystemApplication(app)
-        .addSystem(Stage::Update, [&order](AppControl& control) {
+        .addSystem(app.world(), Stage::Update, [&order](AppControl& control) {
             order.push_back("exit");
             control.requestExit();
         })
-        .addSystem(Stage::Update, [&order] { order.push_back("rest of the tick"); })
-        .addSystem(Stage::Shutdown, [&order] { order.push_back("stop"); });
+        .addSystem(app.world(), Stage::Update, [&order] { order.push_back("rest of the tick"); })
+        .addSystem(app.world(), Stage::Shutdown, [&order] { order.push_back("stop"); });
     app.run();
     CHECK_EQ(order, (std::vector<std::string> { "exit", "rest of the tick", "stop" }));
     CHECK_EQ(app.resource<Tick>().current, 1);
@@ -584,12 +586,12 @@ void testExitInStartRunsNoTick() {
     App app;
     std::vector<std::string> order;
     insertSystemApplication(app)
-        .addSystem(Stage::Startup, [&order](AppControl& control) {
+        .addSystem(app.world(), Stage::Startup, [&order](AppControl& control) {
             order.push_back("start");
             control.requestExit();
         })
-        .addSystem(Stage::Update, [&order] { order.push_back("tick"); })
-        .addSystem(Stage::Shutdown, [&order] { order.push_back("stop"); });
+        .addSystem(app.world(), Stage::Update, [&order] { order.push_back("tick"); })
+        .addSystem(app.world(), Stage::Shutdown, [&order] { order.push_back("stop"); });
     app.run();
     CHECK_EQ(order, (std::vector<std::string> { "start", "stop" }));
     CHECK_EQ(app.resource<Tick>().current, 0);
@@ -599,8 +601,8 @@ void testStopIsSkippedOnException() {
     App app;
     bool stopped = false;
     insertSystemApplication(app)
-        .addSystem(Stage::Update, [] { throw std::runtime_error("tick failed"); })
-        .addSystem(Stage::Shutdown, [&stopped] { stopped = true; });
+        .addSystem(app.world(), Stage::Update, [] { throw std::runtime_error("tick failed"); })
+        .addSystem(app.world(), Stage::Shutdown, [&stopped] { stopped = true; });
     CHECK_THROWS(app.run());
     CHECK(!stopped);
 }

@@ -244,8 +244,8 @@ void drawConsole(Scene& scene, AssetServer& server, AssetStorage<MaterialInstanc
 
 void SandboxPlugin::build(App& app) {
     app.resource<Simulation>()
-        .addSystem(Stage::Startup, setupScene, "Sandbox::setupScene")
-        .addSystem(Stage::Update, drawConsole, "Sandbox::drawConsole");
+        .addSystem(app.world(), Stage::Startup, setupScene, "Sandbox::setupScene")
+        .addSystem(app.world(), Stage::Update, drawConsole, "Sandbox::drawConsole");
 }
 
 }

@@ -215,9 +215,9 @@ void requireParams(const World& world, std::string_view systemName) {
 }
 
 // A system whose parameters were resolved when it was created, by Simulation::addSystem or App::bind.
-class BoundSystem {
+class System {
 public:
-    explicit BoundSystem(move_only_function<void()> f) : m_run(std::move(f)) {}
+    explicit System(move_only_function<void()> f) : m_run(std::move(f)) {}
 
     void operator()() { m_run(); }
 
@@ -228,12 +228,12 @@ private:
 namespace detail {
 
 template<typename F, typename... Args>
-BoundSystem bindSystem(World& world, F&& f, type_list<Args...>, std::string_view name) {
+System bindSystem(World& world, F&& f, type_list<Args...>, std::string_view name) {
     requireParams<Args...>(world, name);
 
     // The World allocates every resource separately and never removes one, so the pointers stay valid.
     std::tuple<typename SystemParam<Args>::Bound...> params { SystemParam<Args>::bind(world)... };
-    return BoundSystem([f = std::forward<F>(f), params = std::move(params)]() mutable {
+    return System([f = std::forward<F>(f), params = std::move(params)]() mutable {
         [&]<std::size_t... I>(std::index_sequence<I...>) {
             f(SystemParam<Args>::get(std::get<I>(params))...);
         }(std::index_sequence_for<Args...> {});
@@ -243,7 +243,7 @@ BoundSystem bindSystem(World& world, F&& f, type_list<Args...>, std::string_view
 }
 
 template<typename F>
-BoundSystem bindSystem(World& world, F&& f, std::string_view name = {}) {
+System bindSystem(World& world, F&& f, std::string_view name = {}) {
     using Fn = std::decay_t<F>;
     using Args = typename detail::function_traits<Fn>::args_list;
     if (name.empty()) {

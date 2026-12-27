@@ -224,7 +224,7 @@ void updateCameras(Scene& scene, OrbitCameraInput& input, const InputSystem& key
 void OrbitCameraPlugin::build(App& app) {
     auto& state = app.insertResource<OrbitCameraInput>();
     subscribeInput(app.resource<InputSystem>(), app.resource<InputCapture>(), state);
-    app.resource<Simulation>().addSystem(Stage::LateUpdate, updateCameras, "OrbitCamera::updateCameras");
+    app.resource<Simulation>().addSystem(app.world(), Stage::LateUpdate, updateCameras, "OrbitCamera::updateCameras");
 }
 
 }

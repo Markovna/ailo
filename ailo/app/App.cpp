@@ -18,7 +18,7 @@ App::App() {
     m_world.insertResource<AppControl>();
     m_world.insertResource<FixedTime>();
     m_world.insertResource(Tick { .current = 0 });
-    m_world.insertResource<Simulation>(m_world);
+    m_world.insertResource<Simulation>();
 }
 
 App::~App() {

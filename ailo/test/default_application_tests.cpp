@@ -91,18 +91,18 @@ struct FakeRenderer final : SceneRenderer {
     Log& log;
 };
 
-void recordStages(Simulation& simulation, Log& log) {
+void recordStages(Simulation& simulation, World& world, Log& log) {
     simulation
-        .addSystem(Stage::Startup, [&log] { log.push_back("Startup"); })
-        .addSystem(Stage::Update, [&log] { log.push_back("Update"); })
-        .addSystem(Stage::FixedUpdate, [&log] { log.push_back("FixedUpdate"); })
-        .addSystem(Stage::LateUpdate, [&log] { log.push_back("LateUpdate"); })
-        .addSystem(Stage::Shutdown, [&log] { log.push_back("Shutdown"); });
+        .addSystem(world, Stage::Startup, [&log] { log.push_back("Startup"); })
+        .addSystem(world, Stage::Update, [&log] { log.push_back("Update"); })
+        .addSystem(world, Stage::FixedUpdate, [&log] { log.push_back("FixedUpdate"); })
+        .addSystem(world, Stage::LateUpdate, [&log] { log.push_back("LateUpdate"); })
+        .addSystem(world, Stage::Shutdown, [&log] { log.push_back("Shutdown"); });
 }
 
 // Every dependency of a DefaultApplication. The deltas used with it are exact in binary, so results compare with ==.
 struct Fixture {
-    Fixture() { recordStages(simulation, log); }
+    Fixture() { recordStages(simulation, world, log); }
 
     Log log;
     FakeEventLoop events { log };
@@ -111,7 +111,7 @@ struct Fixture {
     FakeUi ui { log };
     FakeRenderer renderer { log };
     World world;
-    Simulation simulation { world };
+    Simulation simulation;
     Time time { .maxDelta = 1.0f };
     FixedTime fixed { .step = 0.25f, .maxDelta = 1.0f };
 
@@ -220,7 +220,7 @@ void testDeltas() {
     auto application = f.application();
     // Systems read Time themselves, so it has to be up to date when their stage runs.
     float deltaInUpdate = -1.0f;
-    f.simulation.addSystem(Stage::Update, [&] { deltaInUpdate = f.time.delta; });
+    f.simulation.addSystem(f.world, Stage::Update, [&] { deltaInUpdate = f.time.delta; });
 
     f.time.speed = 0.5f;
     f.tick(application, 0.75);
@@ -279,7 +279,7 @@ void testPluginWiresOptionalInterfaces() {
     app.resource<FixedTime>().step = 0.125f;
     app.addPlugin(DefaultApplicationPlugin {});
     // Unlike the interfaces, systems can be added after the plugin.
-    recordStages(app.resource<Simulation>(), log);
+    recordStages(app.resource<Simulation>(), app.world(), log);
 
     events.time = 0.125;
     CHECK(app.resource<Application>().tick());

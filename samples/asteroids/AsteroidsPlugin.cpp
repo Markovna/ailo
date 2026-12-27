@@ -923,10 +923,10 @@ void AsteroidsPlugin::build(App& app) {
     app.insertResource<AsteroidsInput>();
 
     app.resource<Simulation>()
-        .addSystem(Stage::Startup, setup, "Asteroids::setup")
-        .addSystem(Stage::Update, handleInput, "Asteroids::handleInput")
-        .addSystem(Stage::Update, update, "Asteroids::update")
-        .addSystem(Stage::Update, drawHud, "Asteroids::drawHud");
+        .addSystem(app.world(), Stage::Startup, setup, "Asteroids::setup")
+        .addSystem(app.world(), Stage::Update, handleInput, "Asteroids::handleInput")
+        .addSystem(app.world(), Stage::Update, update, "Asteroids::update")
+        .addSystem(app.world(), Stage::Update, drawHud, "Asteroids::drawHud");
 }
 
 }

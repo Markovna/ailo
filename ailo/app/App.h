@@ -88,7 +88,7 @@ public:
     // naming the system and the resource. A T* parameter stays null if T is inserted later.
     // For flows that call a system at a point that isn't a Stage. Other systems are added to the Simulation.
     template<typename F>
-    BoundSystem bind(F&& f, std::string_view name = {}) {
+    System bind(F&& f, std::string_view name = {}) {
         return bindSystem(m_world, std::forward<F>(f), name);
     }
 
