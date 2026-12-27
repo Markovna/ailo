@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cassert>
 #include <functional>
 #include <vector>
 #include <vulkan/vulkan.hpp>
@@ -37,9 +36,8 @@ public:
     void setFrameScheduledCallback(FrameCallback callback) { m_frameScheduled = std::move(callback); }
     const FrameCallback& getFrameScheduledCallback() const { return m_frameScheduled; }
 
-    const Shared<RenderTarget>& getRenderTarget() const {
-        assert(!isHeadless() && "Headless swapchain has no target: pass an explicit RenderTarget");
-        return m_renderTargets[m_currentImageIndex];
+    RenderTargetHandle getRenderTarget() const {
+        return isHeadless() ? RenderTargetHandle {} : RenderTargetHandle(m_renderTargets[m_currentImageIndex]);
     }
 
 private:

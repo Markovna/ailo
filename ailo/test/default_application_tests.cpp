@@ -4,12 +4,16 @@
 #include "ecs/AnimationSystem.h"
 #include "physics/PhysicsSimulation.h"
 #include "platform/EventLoop.h"
+#include "render/RenderAPI.h"
 #include "render/SceneRenderer.h"
+#include "render/WindowSwapChain.h"
 #include "ui/UiLayer.h"
 #include "Testing.h"
 
 #include <functional>
 #include <initializer_list>
+#include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -20,6 +24,9 @@ using namespace ailo;
 namespace {
 
 using Log = std::vector<std::string>;
+
+// Shared by the fixtures, as creating a device is slow.
+std::unique_ptr<RenderAPI> g_renderAPI;
 
 struct FakeEventLoop final : EventLoop {
     explicit FakeEventLoop(Log& log) : log(log) {}
@@ -77,6 +84,7 @@ struct FakeUi final : UiLayer {
         log.push_back("ui.beginFrame");
         frameDt = dt;
     }
+    void render(const RenderTargetHandle&) override { log.push_back("ui.render"); }
     void endFrame() override { log.push_back("ui.endFrame"); }
 
     Log& log;
@@ -86,7 +94,7 @@ struct FakeUi final : UiLayer {
 struct FakeRenderer final : SceneRenderer {
     explicit FakeRenderer(Log& log) : log(log) {}
 
-    void render() override { log.push_back("renderer.render"); }
+    void render(const RenderTargetHandle&) override { log.push_back("renderer.render"); }
 
     Log& log;
 };
@@ -110,13 +118,15 @@ struct Fixture {
     FakeAnimation animation { log };
     FakeUi ui { log };
     FakeRenderer renderer { log };
+    WindowSwapChain window { g_renderAPI->createHeadlessSwapChain() };
     World world;
     Simulation simulation;
     Time time { .maxDelta = 1.0f };
     FixedTime fixed { .step = 0.25f, .maxDelta = 1.0f };
 
     DefaultApplication application() {
-        return DefaultApplication(events, renderer, simulation, time, fixed, &physics, &animation, &ui);
+        return DefaultApplication(events, *g_renderAPI, window, renderer, simulation, time, fixed,
+                                  &physics, &animation, &ui);
     }
 
     // Returns the calls of a tick that starts dt seconds after the previous one.
@@ -134,7 +144,7 @@ Log fullFrame(int fixedSteps) {
         calls.insert(calls.end(), { "physics.step", "FixedUpdate" });
     }
     calls.insert(calls.end(), { "animation.update", "physics.interpolate", "LateUpdate",
-                                "renderer.render", "ui.endFrame" });
+                                "renderer.render", "ui.render", "ui.endFrame" });
     return calls;
 }
 
@@ -168,7 +178,7 @@ void testStartAndStop() {
 void testOptionalInterfaces() {
     auto frame = [](bool physics, bool animation, bool ui) {
         Fixture f;
-        DefaultApplication application(f.events, f.renderer, f.simulation, f.time, f.fixed,
+        DefaultApplication application(f.events, *g_renderAPI, f.window, f.renderer, f.simulation, f.time, f.fixed,
                                        physics ? &f.physics : nullptr, animation ? &f.animation : nullptr,
                                        ui ? &f.ui : nullptr);
         return f.tick(application, 0.25);
@@ -177,6 +187,14 @@ void testOptionalInterfaces() {
     CHECK_EQ(frame(true, false, true), fullFrameWithout(1, { "animation." }));
     CHECK_EQ(frame(true, true, false), fullFrameWithout(1, { "ui." }));
     CHECK_EQ(frame(false, false, false), fullFrameWithout(1, { "physics.", "animation.", "ui." }));
+}
+
+// Without a surface nothing is rendered, but the UI frame still ends.
+void testNoSwapChain() {
+    Fixture f;
+    auto application = f.application();
+    f.window.swapChain.reset();
+    CHECK_EQ(f.tick(application, 0.25), fullFrameWithout(1, { "renderer.", "ui.render" }));
 }
 
 void testWaitsUntilItCanRender() {
@@ -240,6 +258,8 @@ void testDeltas() {
 
 struct Missing {
     bool events = false;
+    bool renderAPI = false;
+    bool window = false;
     bool renderer = false;
     bool time = false;
 };
@@ -249,6 +269,8 @@ std::string pluginError(Missing missing) {
     Log log;
     App app;
     if (!missing.events) app.insertResourceAs<EventLoop, FakeEventLoop>(log);
+    if (!missing.renderAPI) app.insertResource<RenderAPI>();
+    if (!missing.window) app.insertResource<WindowSwapChain>();
     if (!missing.renderer) app.insertResourceAs<SceneRenderer, FakeRenderer>(log);
     if (!missing.time) app.insertResource<Time>();
     try {
@@ -263,6 +285,8 @@ std::string pluginError(Missing missing) {
 void testPluginRequirements() {
     CHECK_EQ(pluginError({}), "");
     CHECK(pluginError({ .events = true }).contains("EventLoop"));
+    CHECK(pluginError({ .renderAPI = true }).contains("RenderAPI"));
+    CHECK(pluginError({ .window = true }).contains("WindowSwapChain"));
     CHECK(pluginError({ .renderer = true }).contains("SceneRenderer"));
     CHECK(pluginError({ .time = true }).contains("Time"));
 }
@@ -272,6 +296,8 @@ void testPluginWiresOptionalInterfaces() {
     App app;
     auto& events = app.insertResourceAs<EventLoop, FakeEventLoop>(log);
     app.insertResource<Time>();
+    auto& renderAPI = app.insertResource<RenderAPI>();
+    app.insertResource<WindowSwapChain>(renderAPI.createHeadlessSwapChain());
     app.insertResourceAs<SceneRenderer, FakeRenderer>(log);
     app.insertResourceAs<PhysicsSimulation, FakePhysics>(log);
     app.insertResourceAs<AnimationSystem, FakeAnimation>(log);
@@ -289,13 +315,23 @@ void testPluginWiresOptionalInterfaces() {
 }
 
 void runDefaultApplicationTests() {
+    try {
+        g_renderAPI = std::make_unique<RenderAPI>();
+    } catch (const std::exception& e) {
+        std::cout << "  default_application skipped: no Vulkan device (" << e.what() << ")\n";
+        return;
+    }
+
     ailo::test::run("default_application/testFrameOrder", testFrameOrder);
     ailo::test::run("default_application/testStartAndStop", testStartAndStop);
     ailo::test::run("default_application/testOptionalInterfaces", testOptionalInterfaces);
+    ailo::test::run("default_application/testNoSwapChain", testNoSwapChain);
     ailo::test::run("default_application/testWaitsUntilItCanRender", testWaitsUntilItCanRender);
     ailo::test::run("default_application/testClosingEndsTheFrame", testClosingEndsTheFrame);
     ailo::test::run("default_application/testClosingWhileWaiting", testClosingWhileWaiting);
     ailo::test::run("default_application/testDeltas", testDeltas);
     ailo::test::run("default_application/testPluginRequirements", testPluginRequirements);
     ailo::test::run("default_application/testPluginWiresOptionalInterfaces", testPluginWiresOptionalInterfaces);
+
+    g_renderAPI.reset();
 }

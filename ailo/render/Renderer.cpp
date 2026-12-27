@@ -1,6 +1,7 @@
 #include "Renderer.h"
 
 #include <algorithm>
+#include <cassert>
 #include <span>
 
 #include "DefaultAssetFactory.h"
@@ -8,7 +9,6 @@
 #include "Mesh.h"
 #include "embedded/shaders.h"
 #include "MaterialInstance.h"
-#include "SwapChain.h"
 #include "utils/Log.h"
 #include "utils/Tracing.h"
 #include <glm/gtc/matrix_transform.hpp>
@@ -117,37 +117,16 @@ Renderer::Renderer(RenderAPI* renderApi, AssetServer& server, AssetStorage<Mater
 
 Renderer::~Renderer() = default;
 
-void Renderer::render(const Unique<gpu::SwapChain>& swapChain, RenderScene& scene, const RenderView& view) {
+void Renderer::render(RenderScene& scene, const RenderView& view) {
   AILO_TRACING(AILO_TRACING_CATEGORY_RENDER);
+  assert(view.renderTarget && "The view has no render target");
 
   prepare(scene, view);
-
-  if (!beginFrame(swapChain)) {
-    return;
-  }
-
-  const RenderTargetHandle target = view.renderTarget ? view.renderTarget : swapChain->getRenderTarget();
-
   uploadFrameData();
   updateHdrTarget(view.extent);
   shadowPass();
   colorPass();
-  tonemapPass(target);
-
-  for (auto& pass : m_overlayPasses) {
-    pass(target);
-  }
-
-  endFrame();
-}
-
-void Renderer::addOverlayPass(OverlayPass pass) {
-  m_overlayPasses.push_back(std::move(pass));
-}
-
-bool Renderer::beginFrame(const SwapChainHandle& swapChain) {
-  AILO_TRACING(AILO_TRACING_CATEGORY_RENDER);
-  return m_renderAPI->beginFrame(swapChain);
+  tonemapPass(view.renderTarget);
 }
 
 void Renderer::shadowPass() {
@@ -288,10 +267,6 @@ void Renderer::updateHdrTarget(glm::ivec2 extent) {
   m_hdrRenderTarget = backend->createRenderTarget(colors, m_hdrDepth, extent.x, extent.y, samples);
 
   m_tonemapMaterial->setParameter("color", m_hdrColor, kClampToEdgeSampler);
-}
-
-void Renderer::endFrame() {
-  m_renderAPI->endFrame();
 }
 
 void Renderer::prepare(RenderScene& scene, const RenderView& view) {

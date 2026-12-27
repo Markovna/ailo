@@ -30,11 +30,10 @@ static_assert(BonesUniform::kMaxBones == model::kMaxSkinBones);
 
 class EntitySceneRenderer final : public SceneRenderer {
 public:
-    EntitySceneRenderer(Scene& scene, RenderAPI& api, Renderer& renderer, const Window& window,
-                        const WindowSwapChain& swapChain)
-        : m_scene(scene), m_api(api), m_renderer(renderer), m_window(window), m_swapChain(swapChain) {}
+    EntitySceneRenderer(Scene& scene, RenderAPI& api, Renderer& renderer, const Window& window)
+        : m_scene(scene), m_api(api), m_renderer(renderer), m_window(window) {}
 
-    void render() override;
+    void render(const RenderTargetHandle& target) override;
 
 private:
     void updateSkinning();
@@ -43,7 +42,6 @@ private:
     RenderAPI& m_api;
     Renderer& m_renderer;
     const Window& m_window;
-    const WindowSwapChain& m_swapChain;
 
     std::vector<glm::mat4> m_bones;
     RenderScene m_renderScene;
@@ -75,15 +73,11 @@ void EntitySceneRenderer::updateSkinning() {
     }
 }
 
-void EntitySceneRenderer::render() {
+void EntitySceneRenderer::render(const RenderTargetHandle& target) {
     updateSkinning();
 
-    if (!m_window.isRenderable() || !m_swapChain.swapChain) {
-        return;
-    }
-
     const auto [width, height] = m_window.framebufferSize();
-    RenderView view { .extent = glm::ivec2(width, height) };
+    RenderView view { .extent = glm::ivec2(width, height), .renderTarget = target };
     m_renderScene.clear();
 
     const SceneLighting* lighting = nullptr;
@@ -107,7 +101,7 @@ void EntitySceneRenderer::render() {
     m_renderScene.extractLights(m_scene);
     m_renderScene.extractObjects(m_scene);
 
-    m_renderer.render(m_swapChain.swapChain, m_renderScene, view);
+    m_renderer.render(m_renderScene, view);
 }
 
 }
@@ -155,7 +149,7 @@ void RenderPlugin::build(App& app) {
     meshes::createDefaultAssets(defaults, meshStorage, api);
 
     auto& renderer = app.insertResource<Renderer>(&api, server, materialInstances, settings);
-    app.insertResourceAs<SceneRenderer, EntitySceneRenderer>(app.world().scene(), api, renderer, window, swapChain);
+    app.insertResourceAs<SceneRenderer, EntitySceneRenderer>(app.world().scene(), api, renderer, window);
 }
 
 }

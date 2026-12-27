@@ -6,7 +6,6 @@
 #include <vector>
 
 #include "Color.h"
-#include "common/move_only_function.h"
 #include "DescriptorSet.h"
 #include "MaterialInstance.h"
 #include "Mesh.h"
@@ -223,17 +222,12 @@ struct RenderData {
 
 class Renderer {
 public:
-  using OverlayPass = move_only_function<void(const RenderTargetHandle&)>;
-
   Renderer(RenderAPI*, AssetServer&, AssetStorage<MaterialInstance>&,
            const RendererSettings& settings = {});
   ~Renderer();
 
-  void render(const Unique<gpu::SwapChain>& swapChain, RenderScene& scene, const RenderView& view);
-
-  // Passes recorded after the scene passes, in registration order (e.g. UI). Each pass begins its own render pass
-  // on the given target.
-  void addOverlayPass(OverlayPass pass);
+  // Records the scene into view.renderTarget. Call between RenderAPI::beginFrame and endFrame.
+  void render(RenderScene& scene, const RenderView& view);
 
   TextureHandle getShadowMapTexture() const { return m_shadowMapTexture; }
   // Read every frame, so it can be tweaked at runtime.
@@ -243,7 +237,6 @@ public:
 private:
   using PerObjectUniformBufferData = std::vector<PerObjectUniforms>;
 
-  bool beginFrame(const SwapChainHandle& swapChain);
   void prepare(RenderScene& scene, const RenderView& view);
   void prepareView(const RenderScene& scene, const RenderView& view);
   void prepareShadows(const RenderView& view, const glm::vec3& sunDirection);
@@ -253,7 +246,6 @@ private:
   void shadowPass();
   void colorPass();
   void tonemapPass(const RenderTargetHandle& target);
-  void endFrame();
 
   // Full-screen triangle with a postprocess material, inside the current render pass.
   void drawPostProcess(const MaterialInstance& material);
@@ -296,7 +288,6 @@ private:
   AssetPtr<MaterialInstance> m_tonemapMaterial;
 
   RendererSettings m_settings;
-  std::vector<OverlayPass> m_overlayPasses;
 
   std::vector<float> m_lightDistances;
   std::vector<FroxelLight> m_froxelLights;

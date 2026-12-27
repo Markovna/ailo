@@ -1,6 +1,7 @@
 #include "physics/PhysicsBodies.h"
 #include "physics/PhysicsMath.h"
 #include "physics/PhysicsPlugin.h"
+#include "physics/PhysicsSimulation.h"
 #include "physics/PhysicsWorld.h"
 #include "Testing.h"
 
@@ -19,10 +20,10 @@
 #include <optional>
 
 #include "app/App.h"
-#include "app/DefaultApplication.h"
+#include "app/Application.h"
+#include "app/Simulation.h"
+#include "app/Time.h"
 #include "ecs/Hierarchy.h"
-#include "platform/EventLoop.h"
-#include "render/SceneRenderer.h"
 
 using namespace ailo;
 
@@ -161,40 +162,45 @@ void testGravity() {
     bodies.DestroyBody(sphere);
 }
 
-// Stands in for the plugins that need a window, with a clock that advances by frameDelta on every frame.
-struct HeadlessPlugin {
-    double frameDelta = kStep;
+// Runs the simulation and physics without a window or a GPU. Its clock advances by frameDelta on every frame.
+class PhysicsApplication final : public Application {
+public:
+    PhysicsApplication(Simulation& simulation, PhysicsSimulation& physics, Time& time, FixedTime& fixed, double frameDelta)
+        : m_simulation(simulation), m_physics(physics), m_time(time), m_fixed(fixed), m_frameDelta(frameDelta) {}
 
-    void build(App& app) {
-        app.insertResource<Time>();
-        app.insertResourceAs<EventLoop, Events>(frameDelta);
-        app.insertResourceAs<SceneRenderer, NullRenderer>();
+    void start() override { m_simulation.run(Stage::Startup); }
+    bool tick() override {
+        m_now += m_frameDelta;
+        advanceTime(m_time, m_fixed, m_now);
+        m_simulation.run(Stage::Update);
+        m_fixed.forEachStep([&] {
+            m_physics.step(m_fixed.step);
+            m_simulation.run(Stage::FixedUpdate);
+        });
+        m_physics.interpolate(m_fixed.alpha);
+        m_simulation.run(Stage::LateUpdate);
+        return true;
     }
+    void stop() override { m_simulation.run(Stage::Shutdown); }
 
 private:
-    struct Events final : EventLoop {
-        explicit Events(double frameDelta) : frameDelta(frameDelta) {}
-
-        void pump() override { time += frameDelta; }
-        void wait() override {}
-        void processInput() override {}
-        bool canRender() const override { return true; }
-        bool shouldClose() const override { return false; }
-        double now() const override { return time; }
-
-        double frameDelta;
-        double time = 0.0;
-    };
-
-    struct NullRenderer final : SceneRenderer {
-        void render() override {}
-    };
+    Simulation& m_simulation;
+    PhysicsSimulation& m_physics;
+    Time& m_time;
+    FixedTime& m_fixed;
+    double m_frameDelta;
+    double m_now = 0.0;
 };
+
+void insertPhysicsApplication(App& app, double frameDelta) {
+    auto& time = app.insertResource<Time>();
+    app.insertResourceAs<Application, PhysicsApplication>(
+        app.resource<Simulation>(), app.resource<PhysicsSimulation>(), time, app.resource<FixedTime>(), frameDelta);
+}
 
 // The plugin steps once per fixed step, with FixedTime::step as dt.
 void testPluginStepsOncePerFixedTick() {
     App app;
-    app.addPlugin(HeadlessPlugin { 2.25 * kStep });
     app.addPlugin(PhysicsPlugin {});
 
     JPH::BodyID sphere;
@@ -212,7 +218,7 @@ void testPluginStepsOncePerFixedTick() {
             velocity = physics::toGlm(world.bodiesNoLock().GetLinearVelocity(sphere));
             if (++frame == 2) control.requestExit();
         });
-    app.addPlugin(DefaultApplicationPlugin {});
+    insertPhysicsApplication(app, 2.25 * kStep);
     app.run();
 
     // 2 frames x 2.25 steps: 2 steps per frame, 0.5 steps left over.
@@ -514,7 +520,6 @@ void testLockRotation() {
 // Through the real plugin: bodies are created, simulated and written back as the App runs.
 void testPluginSimulatesEntities() {
     App app;
-    app.addPlugin(HeadlessPlugin { 1.5 * kStep });
     app.addPlugin(PhysicsPlugin {});
 
     entt::entity box = entt::null;
@@ -536,7 +541,7 @@ void testPluginSimulatesEntities() {
             const bool asleep = body && !physics.bodiesNoLock().IsActive(body->id);
             if (asleep || ++frames == 1000) control.requestExit();
         });
-    app.addPlugin(DefaultApplicationPlugin {});
+    insertPhysicsApplication(app, 1.5 * kStep);
     app.run();
 
     CHECK(frames < 1000 && "box never came to rest");

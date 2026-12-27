@@ -10,7 +10,6 @@
 #include "input/InputSystem.h"
 #include "platform/PlatformPlugin.h"
 #include "render/ImGuiRenderer.h"
-#include "render/Renderer.h"
 
 namespace ailo {
 
@@ -88,7 +87,8 @@ void subscribeInput(InputSystem& input) {
 
 class ImGuiLayer final : public UiLayer {
 public:
-    ImGuiLayer(const Window& window, InputCapture& capture) : m_window(window), m_capture(capture) {}
+    ImGuiLayer(ImGuiRenderer& renderer, const Window& window, InputCapture& capture)
+        : m_renderer(renderer), m_window(window), m_capture(capture) {}
 
     void beginFrame(float dt) override {
         ImGuiIO& io = ImGui::GetIO();
@@ -107,11 +107,17 @@ public:
         m_capture.keyboard = io.WantCaptureKeyboard;
     }
 
-    // NewFrame asserts that the previous frame was ended. The overlay pass ends it via ImGui::Render(),
-    // but it doesn't run when the renderer skips a frame. EndFrame() is a no-op if the frame already ended.
+    void render(const RenderTargetHandle& target) override {
+        ImGui::Render();
+        m_renderer.processImGuiCommands(ImGui::GetDrawData(), ImGui::GetIO(), target);
+    }
+
+    // NewFrame asserts that the previous frame was ended. render() ends it via ImGui::Render(), but it isn't called
+    // when the frame is skipped. EndFrame() is a no-op if the frame already ended.
     void endFrame() override { ImGui::EndFrame(); }
 
 private:
+    ImGuiRenderer& m_renderer;
     const Window& m_window;
     InputCapture& m_capture;
 };
@@ -123,15 +129,10 @@ void ImGuiPlugin::build(App& app) {
     // shutdown has waited for the GPU.
     auto& imgui = app.insertResource<ImGuiRenderer>(&app.resource<RenderAPI>());
 
-    app.resource<Renderer>().addOverlayPass([&imgui](const RenderTargetHandle& target) {
-        ImGui::Render();
-        imgui.processImGuiCommands(ImGui::GetDrawData(), ImGui::GetIO(), target);
-    });
-
     subscribeInput(app.resource<InputSystem>());
     subscribeTouch(app.resource<InputSystem>(), app.insertResource<ImGuiTouch>());
 
-    app.insertResourceAs<UiLayer, ImGuiLayer>(app.resource<Window>(), app.resource<InputCapture>());
+    app.insertResourceAs<UiLayer, ImGuiLayer>(imgui, app.resource<Window>(), app.resource<InputCapture>());
 }
 
 }

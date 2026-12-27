@@ -24,14 +24,14 @@ struct SceneLighting;
 class Skybox;
 
 struct RenderView {
-  // Rendering resolution. May differ from the swapchain's, to which the result is scaled.
+
   glm::ivec2 extent = glm::ivec2(0);
   glm::mat4 projection = glm::mat4(1.0f);
   glm::mat4 view = glm::mat4(1.0f);
   float nearPlane = 0.1f;
   float farPlane = 1000.0f;
   float exposure = 1.0f;
-  // Where the final image goes. Left empty, the swapchain's current image is used; a headless swapchain needs one.
+
   RenderTargetHandle renderTarget {};
 };
 

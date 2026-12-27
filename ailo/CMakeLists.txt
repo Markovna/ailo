@@ -179,7 +179,9 @@ add_library(ailo STATIC
     platform/PlatformPlugin.h
     render/RenderPlugin.cpp
     render/RenderPlugin.h
+    render/RenderHandles.h
     render/SceneRenderer.h
+    render/WindowSwapChain.h
     ui/ImGuiPlugin.cpp
     ui/ImGuiPlugin.h
     ui/OrbitCameraPlugin.cpp

@@ -6,17 +6,20 @@
 #include "ecs/AnimationSystem.h"
 #include "physics/PhysicsSimulation.h"
 #include "platform/EventLoop.h"
+#include "render/RenderAPI.h"
 #include "render/SceneRenderer.h"
+#include "render/WindowSwapChain.h"
 #include "ui/UiLayer.h"
 #include "utils/Tracing.h"
 
 namespace ailo {
 
-DefaultApplication::DefaultApplication(EventLoop& events, SceneRenderer& renderer, Simulation& simulation,
+DefaultApplication::DefaultApplication(EventLoop& events, RenderAPI& renderAPI, const WindowSwapChain& window,
+                                       SceneRenderer& renderer, Simulation& simulation,
                                        Time& time, FixedTime& fixed,
                                        PhysicsSimulation* physics, AnimationSystem* animation,
                                        UiLayer* ui)
-    : m_events(events), m_renderer(renderer), m_simulation(simulation),
+    : m_events(events), m_renderAPI(renderAPI), m_window(window), m_renderer(renderer), m_simulation(simulation),
       m_time(time), m_fixed(fixed),
       m_physics(physics), m_animation(animation), m_ui(ui) {}
 
@@ -49,7 +52,13 @@ bool DefaultApplication::tick() {
     if (m_physics) m_physics->interpolate(m_fixed.alpha);
     m_simulation.run(Stage::LateUpdate);
 
-    m_renderer.render();
+    const auto& swapChain = m_window.swapChain;
+    if (swapChain && m_renderAPI.beginFrame(swapChain)) {
+        const RenderTargetHandle target = swapChain->getRenderTarget();
+        m_renderer.render(target);
+        if (m_ui) m_ui->render(target);
+        m_renderAPI.endFrame();
+    }
     if (m_ui) m_ui->endFrame();
     return true;
 }
@@ -60,7 +69,8 @@ void DefaultApplication::stop() {
 
 void DefaultApplicationPlugin::build(App& app) {
     app.insertResourceAs<Application, DefaultApplication>(
-        app.resource<EventLoop>(), app.resource<SceneRenderer>(), app.resource<Simulation>(),
+        app.resource<EventLoop>(), app.resource<RenderAPI>(), app.resource<WindowSwapChain>(),
+        app.resource<SceneRenderer>(), app.resource<Simulation>(),
         app.resource<Time>(), app.resource<FixedTime>(),
         app.tryResource<PhysicsSimulation>(), app.tryResource<AnimationSystem>(), app.tryResource<UiLayer>());
 }
