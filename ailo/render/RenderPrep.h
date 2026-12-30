@@ -12,6 +12,7 @@
 #include "Froxelizer.h"
 #include "RenderScene.h"
 #include "ShadowMapManager.h"
+#include "Uniforms.h"
 #include "common/AABB.h"
 #include "common/Frustum.h"
 #include "render/material/MaterialEnums.h"
@@ -35,6 +36,7 @@ bool isMaskedSortKey(uint64_t key);
 float clampSpotAngle(float angle);
 
 FroxelLight toFroxelLight(const RenderLight& light);
+LightUniform toLightUniform(const RenderLight& light);
 
 // Moves the lights inside the frustum to the front of lights and returns how many to use: the visible count, at most
 // maxCount. When more than maxCount are visible, the first maxCount are the nearest (distance from the camera to the

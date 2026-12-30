@@ -5,7 +5,7 @@
 #include <stdexcept>
 
 #include "DefaultAssetFactory.h"
-#include "Renderer.h"
+#include "DescriptorBindings.h"
 #include "material/MaterialInstancePackage.h"
 #include "utils/Log.h"
 #include "utils/Utils.h"

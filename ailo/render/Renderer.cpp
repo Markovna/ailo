@@ -5,6 +5,7 @@
 #include <span>
 
 #include "DefaultAssetFactory.h"
+#include "DescriptorBindings.h"
 #include "IndirectLight.h"
 #include "Mesh.h"
 #include "embedded/shaders.h"
@@ -34,30 +35,6 @@ static constexpr SamplerParams kShadowSampler {
 };
 
 static_assert(kLightUniformArraySize <= Froxelizer::kMaxLightCount, "froxel records hold uint8 light indices");
-
-LightUniform toLightUniform(const RenderLight& light) {
-  const glm::vec4 positionFalloff(light.position, 1.0f / (light.radius * light.radius));
-  const glm::vec4 colorIntensity(light.color, light.intensity);
-  if (light.type == RenderLight::Type::Point) {
-    return {
-      .lightPositionFalloff = positionFalloff,
-      .lightColorIntensity = colorIntensity,
-      .type = 0,
-    };
-  }
-
-  const float outer = clampSpotAngle(light.outerAngle);
-  const float inner = std::min(clampSpotAngle(light.innerAngle), outer);
-  const float cosOuter = glm::cos(outer);
-  const float scale = 1.0f / std::max(1.0f / 1024.0f, glm::cos(inner) - cosOuter);
-  return {
-    .lightPositionFalloff = positionFalloff,
-    .lightColorIntensity = colorIntensity,
-    .direction = light.direction,
-    .type = 1,
-    .scaleOffset = { scale, -cosOuter * scale },
-  };
-}
 
 Renderer::Renderer(RenderAPI* renderApi, AssetServer& server, AssetStorage<MaterialInstance>& materialInstances, const RendererSettings& settings)
   : m_settings(settings), m_shadowMapManager(), m_renderAPI(renderApi) {

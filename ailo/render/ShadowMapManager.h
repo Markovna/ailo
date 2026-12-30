@@ -9,17 +9,13 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 
+#include "Constants.h"
 #include "common/AABB.h"
 #include "common/Frustum.h"
 
 namespace ailo {
 
 struct RenderView;
-
-// Cascades share one shadow map atlas of kShadowAtlasTiles x kShadowAtlasTiles tiles.
-static constexpr uint8_t kMaxShadowCascades = 4;
-static constexpr uint32_t kShadowAtlasTiles = 2;
-static_assert(kMaxShadowCascades <= kShadowAtlasTiles * kShadowAtlasTiles);
 
 struct ShadowSettings {
     uint8_t cascadeCount = 4;

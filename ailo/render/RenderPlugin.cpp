@@ -11,6 +11,7 @@
 #include "RenderAPI.h"
 #include "SceneRenderer.h"
 #include "Texture.h"
+#include "Uniforms.h"
 #include "app/App.h"
 #include "assets/AssetPlugin.h"
 #include "Skybox.h"
@@ -82,7 +83,6 @@ void EntitySceneRenderer::render(const RenderTargetHandle& target) {
 
     const SceneLighting* lighting = nullptr;
     const Skybox* skybox = nullptr;
-    // Not Scene::view: a camera with the Disabled tag still renders.
     const auto cameras = m_scene.registry().view<Camera, TransformComponent>();
     if (const auto it = cameras.begin(); it != cameras.end()) {
         const Entity camera = *it;

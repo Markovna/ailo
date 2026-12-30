@@ -1,6 +1,6 @@
 #include "Material.h"
 
-#include "Renderer.h"
+#include "DescriptorBindings.h"
 #include "utils/Log.h"
 
 namespace ailo {

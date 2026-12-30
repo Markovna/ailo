@@ -13,6 +13,9 @@
 
 namespace ailo {
 
+static_assert(Froxelizer::kMaxFroxelCount == 4096 && Froxelizer::kRecordBufferSize == 16384,
+              "must match FROXEL_BUFFER_ENTRY_COUNT and FROXEL_RECORD_BUFFER_SIZE in common_uniforms.glsl");
+
 namespace {
 
 uint32_t roundTo8(uint32_t v) {

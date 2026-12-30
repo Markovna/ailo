@@ -9,6 +9,7 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include "Constants.h"
 #include "RenderPrimitive.h"
 #include "assets/AssetServer.h"
 
@@ -51,9 +52,6 @@ struct RenderLight {
   // World space, xyz center, w radius. Set by extraction; culling, sorting and froxelization all read it.
   glm::vec4 sphere = glm::vec4(0.0f);
 };
-
-inline constexpr uint8_t kDefaultPriority = 4;
-inline constexpr uint8_t kLowestPriority = 7;
 
 struct RenderObject {
   glm::mat4 model = glm::mat4(1.0f);

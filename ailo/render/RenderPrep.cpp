@@ -73,6 +73,30 @@ FroxelLight toFroxelLight(const RenderLight& light) {
   };
 }
 
+LightUniform toLightUniform(const RenderLight& light) {
+  const glm::vec4 positionFalloff(light.position, 1.0f / (light.radius * light.radius));
+  const glm::vec4 colorIntensity(light.color, light.intensity);
+  if (light.type == RenderLight::Type::Point) {
+    return {
+      .lightPositionFalloff = positionFalloff,
+      .lightColorIntensity = colorIntensity,
+      .type = 0,
+    };
+  }
+
+  const float outer = clampSpotAngle(light.outerAngle);
+  const float inner = std::min(clampSpotAngle(light.innerAngle), outer);
+  const float cosOuter = glm::cos(outer);
+  const float scale = 1.0f / std::max(1.0f / 1024.0f, glm::cos(inner) - cosOuter);
+  return {
+    .lightPositionFalloff = positionFalloff,
+    .lightColorIntensity = colorIntensity,
+    .direction = light.direction,
+    .type = 1,
+    .scaleOffset = { scale, -cosOuter * scale },
+  };
+}
+
 size_t selectVisibleLights(std::span<RenderLight> lights, const Frustum& frustum, const glm::vec3& cameraPosition,
                            size_t maxCount, std::vector<float>& distances) {
   const auto visibleEnd = std::ranges::partition(lights,

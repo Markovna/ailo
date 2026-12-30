@@ -71,6 +71,9 @@ add_library(ailo STATIC
     render/RenderPrimitive.h
     render/Renderer.cpp
     render/Renderer.h
+    render/RendererSettings.h
+    render/Uniforms.h
+    render/DescriptorBindings.h
     render/RenderPrep.cpp
     render/RenderPrep.h
     render/RenderScene.cpp
